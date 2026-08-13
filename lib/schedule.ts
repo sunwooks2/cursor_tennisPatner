@@ -326,7 +326,17 @@ export function isCurrentSlot(timeLabel: string, matchMinutes: number): boolean 
 export function matchToText(match: ScheduleMatch): string {
   if (match.empty) return "배정 실패";
   if (match.pending) return "선수 배정";
-  return `${match.teamA![0]} ${match.teamA![1]} VS ${match.teamB![0]} ${match.teamB![1]} (${parseTypeLabel(match.type!)})`;
+  if (!match.teamA || !match.teamB || !match.type) return "선수 배정";
+
+  const label = (name?: string) => name?.trim() || "—";
+  const a1 = label(match.teamA[0]);
+  const a2 = label(match.teamA[1]);
+  const b1 = label(match.teamB[0]);
+  const b2 = label(match.teamB[1]);
+
+  if ([a1, a2, b1, b2].every((name) => name === "—")) return "선수 배정";
+
+  return `${a1} ${a2} VS ${b1} ${b2} (${parseTypeLabel(match.type)})`;
 }
 
 export function formatMatchText(match: ScheduleMatch, teamInfo?: TeamScheduleInfo): string {

@@ -1,8 +1,9 @@
 import type { ScheduleMatch } from "@/lib/types";
+import { getAssignedPlayers } from "@/lib/match-utils";
 
 export function matchIncludesPlayer(match: ScheduleMatch | undefined, player: string): boolean {
-  if (!match || match.empty || !match.teamA || !match.teamB) return false;
-  return match.teamA.includes(player) || match.teamB.includes(player);
+  if (!match || match.empty) return false;
+  return getAssignedPlayers(match).includes(player);
 }
 
 export function slotIncludesPlayer(

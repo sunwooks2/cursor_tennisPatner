@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { MatchTypeIcon } from "@/components/match-type-icon";
 import { parseTypeLabel } from "@/lib/schedule-common";
-import { getBusyPlayersAtTime, isPlayableMatch } from "@/lib/match-utils";
+import { getBusyPlayersAtTime, getAssignedPlayers, isPartialMatch, isPlayableMatch, isPendingMatch } from "@/lib/match-utils";
 import type { MatchType, ScheduleMatch, TeamScheduleInfo } from "@/lib/types";
 
 export interface ManualMatchTarget {
@@ -108,13 +108,8 @@ export function ManualMatchSheet({
   const busy = useMemo(() => {
     if (!target) return new Set<string>();
     const set = getBusyPlayersAtTime(schedule, target.time);
-    if (isPlayableMatch(target.match)) {
-      for (const player of [
-        target.match.teamA![0],
-        target.match.teamA![1],
-        target.match.teamB![0],
-        target.match.teamB![1],
-      ]) {
+    if (isPlayableMatch(target.match) || isPartialMatch(target.match)) {
+      for (const player of getAssignedPlayers(target.match)) {
         set.delete(player);
       }
     }
@@ -157,8 +152,8 @@ export function ManualMatchSheet({
 
   if (!target) return null;
 
-  const canSave = Boolean(teamA1 && teamA2 && teamB1 && teamB2);
-  const hasAssignment = isPlayableMatch(target.match);
+  const canSave = Boolean(teamA1 || teamA2 || teamB1 || teamB2);
+  const hasAssignment = !isPendingMatch(target.match);
   const disabledFor = (current: string) =>
     new Set([...busy, ...selected].filter((player) => player !== current));
 

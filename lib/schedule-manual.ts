@@ -4,7 +4,7 @@ import {
   computePlayerStatsFromSchedule,
   computePlayStatFromSchedule,
 } from "@/lib/compute-player-stats";
-import { getBusyPlayersAtTime, getMatchPlayers, isPlayableMatch } from "@/lib/match-utils";
+import { getBusyPlayersAtTime, getAssignedPlayers, getMatchPlayers, isPlayableMatch } from "@/lib/match-utils";
 import { buildTeamPlayers } from "@/lib/team-stats";
 import type {
   GeneratedSchedule,
@@ -168,6 +168,37 @@ export function generateManualSchedule(input: ScheduleInput): GeneratedSchedule 
   };
 }
 
+function remapSchedulePlayers(
+  schedule: ScheduleMatch[],
+  oldMales: string[],
+  oldFemales: string[],
+  newMales: string[],
+  newFemales: string[]
+): ScheduleMatch[] {
+  const rename = (player: string): string => {
+    if (!player) return player;
+    const maleIdx = oldMales.indexOf(player);
+    if (maleIdx >= 0) return newMales[maleIdx] ?? player;
+    const femaleIdx = oldFemales.indexOf(player);
+    if (femaleIdx >= 0) return newFemales[femaleIdx] ?? player;
+    return player;
+  };
+
+  const renamePair = (pair?: [string, string]): [string, string] | undefined => {
+    if (!pair) return pair;
+    return [rename(pair[0]), rename(pair[1])];
+  };
+
+  return schedule.map((match) => {
+    if (!match.teamA && !match.teamB) return match;
+    return {
+      ...match,
+      teamA: renamePair(match.teamA),
+      teamB: renamePair(match.teamB),
+    };
+  });
+}
+
 export function rebuildManualGenerated(
   generated: GeneratedSchedule,
   schedule: ScheduleMatch[],
@@ -175,13 +206,22 @@ export function rebuildManualGenerated(
 ): GeneratedSchedule {
   const layout = generated.manualLayout ?? resolveManualLayout(input);
   const roster = buildRosterPlayers(input, layout);
-  const teamInfo = refreshTeamTotals(schedule, roster.teamInfo);
+  const nextSchedule = remapSchedulePlayers(
+    schedule,
+    generated.males,
+    generated.females,
+    roster.males,
+    roster.females
+  );
+  const teamInfo = refreshTeamTotals(nextSchedule, roster.teamInfo);
 
   return {
     ...generated,
-    schedule,
-    playStat: computePlayStatFromSchedule(schedule, roster.allPlayers),
-    playerStats: computePlayerStatsFromSchedule(schedule, roster.allPlayers),
+    schedule: nextSchedule,
+    males: roster.males,
+    females: roster.females,
+    playStat: computePlayStatFromSchedule(nextSchedule, roster.allPlayers),
+    playerStats: computePlayerStatsFromSchedule(nextSchedule, roster.allPlayers),
     teamInfo,
   };
 }
@@ -191,23 +231,29 @@ export function validateManualMatchAssignment(
   time: string,
   court: number,
   type: MatchType,
-  teamA: [string, string],
-  teamB: [string, string],
+  teamAInput: [string, string],
+  teamBInput: [string, string],
   males: string[]
 ): string | null {
-  if (teamA[0] === teamA[1] || teamB[0] === teamB[1]) {
+  const teamA: [string, string] = [teamAInput[0]?.trim() ?? "", teamAInput[1]?.trim() ?? ""];
+  const teamB: [string, string] = [teamBInput[0]?.trim() ?? "", teamBInput[1]?.trim() ?? ""];
+  const players = [teamA[0], teamA[1], teamB[0], teamB[1]].filter(Boolean);
+
+  if (teamA[0] && teamA[1] && teamA[0] === teamA[1]) {
+    return "같은 선수를 한 팀에 두 번 넣을 수 없습니다.";
+  }
+  if (teamB[0] && teamB[1] && teamB[0] === teamB[1]) {
     return "같은 선수를 한 팀에 두 번 넣을 수 없습니다.";
   }
 
-  const players = [teamA[0], teamA[1], teamB[0], teamB[1]];
-  if (new Set(players).size !== 4) {
-    return "4명의 서로 다른 선수를 선택해주세요.";
+  if (new Set(players).size !== players.length) {
+    return "같은 선수를 중복 선택할 수 없습니다.";
   }
 
   const busy = getBusyPlayersAtTime(schedule, time);
   for (const match of schedule) {
     if (match.time !== time || match.court === court) continue;
-    for (const player of getMatchPlayers(match)) {
+    for (const player of getAssignedPlayers(match)) {
       busy.add(player);
     }
   }
@@ -218,19 +264,20 @@ export function validateManualMatchAssignment(
     }
   }
 
-  if (type === "MD") {
-    if (players.some((player) => !males.includes(player))) {
-      return "남자복식은 남성 4명이 필요합니다.";
+  for (const player of players) {
+    if (type === "MD" && !males.includes(player)) {
+      return "남자복식은 남성만 선택할 수 있습니다.";
+    }
+    if (type === "WD" && males.includes(player)) {
+      return "여자복식은 여성만 선택할 수 있습니다.";
     }
   }
-  if (type === "WD") {
-    if (players.some((player) => males.includes(player))) {
-      return "여자복식은 여성 4명이 필요합니다.";
+
+  if (players.length === 4) {
+    if (type === "MXD") {
+      const maleCount = players.filter((player) => males.includes(player)).length;
+      if (maleCount !== 2) return "혼합복식은 남성 2명, 여성 2명이 필요합니다.";
     }
-  }
-  if (type === "MXD") {
-    const maleCount = players.filter((player) => males.includes(player)).length;
-    if (maleCount !== 2) return "혼합복식은 남성 2명, 여성 2명이 필요합니다.";
   }
 
   return null;

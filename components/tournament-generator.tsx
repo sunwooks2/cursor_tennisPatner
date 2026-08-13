@@ -485,15 +485,21 @@ export function TournamentGenerator() {
 
     setManualSaving(true);
     try {
+      const teamA: [string, string] = [payload.teamA[0].trim(), payload.teamA[1].trim()];
+      const teamB: [string, string] = [payload.teamB[0].trim(), payload.teamB[1].trim()];
+      const hasPlayers = teamA.some(Boolean) || teamB.some(Boolean);
+
       const schedule = generated.schedule.map((match) =>
         match.time === manualEditor.time && match.court === manualEditor.court
-          ? {
-              time: match.time,
-              court: match.court,
-              type: payload.type,
-              teamA: payload.teamA,
-              teamB: payload.teamB,
-            }
+          ? hasPlayers
+            ? {
+                time: match.time,
+                court: match.court,
+                type: payload.type,
+                teamA,
+                teamB,
+              }
+            : { time: match.time, court: match.court, pending: true }
           : match
       );
       const next = rebuildManualGenerated(generated, schedule, input);

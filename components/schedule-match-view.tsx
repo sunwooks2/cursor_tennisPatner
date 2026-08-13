@@ -2,6 +2,7 @@ import { HighlightablePlayerName } from "@/components/highlightable-player-name"
 import { parseTypeLabel } from "@/lib/schedule-common";
 import { formatMatchText } from "@/lib/schedule";
 import { getMatchTypeBadgeClass } from "@/lib/match-theme";
+import { isPartialMatch, isPendingMatch } from "@/lib/match-utils";
 import { parseTeamMatchDisplay } from "@/lib/team-stats";
 import type { MatchType, ScheduleMatch, TeamScheduleInfo } from "@/lib/types";
 
@@ -106,6 +107,72 @@ function TeamMatchLine({
   );
 }
 
+function PartialPlayerPair({
+  players,
+  highlightedPlayer,
+  className = "",
+}: {
+  players: [string, string];
+  highlightedPlayer?: string | null;
+  className?: string;
+}) {
+  return (
+    <span className={`schedule-match-line__side min-w-0 whitespace-nowrap text-[var(--text)] ${className}`.trim()}>
+      <PartialPlayerName name={players[0]} highlightedPlayer={highlightedPlayer} />
+      {" "}
+      <PartialPlayerName name={players[1]} highlightedPlayer={highlightedPlayer} />
+    </span>
+  );
+}
+
+function PartialPlayerName({
+  name,
+  highlightedPlayer,
+}: {
+  name?: string;
+  highlightedPlayer?: string | null;
+}) {
+  const trimmed = name?.trim() ?? "";
+  if (!trimmed) {
+    return <span className="text-[var(--muted)]">—</span>;
+  }
+  return <HighlightablePlayerName name={trimmed} highlightedPlayer={highlightedPlayer} />;
+}
+
+function PartialMatchLine({
+  match,
+  highlightedPlayer,
+}: {
+  match: ScheduleMatch;
+  highlightedPlayer?: string | null;
+}) {
+  if (!match.type) return null;
+
+  const teamA: [string, string] = [match.teamA?.[0] ?? "", match.teamA?.[1] ?? ""];
+  const teamB: [string, string] = [match.teamB?.[0] ?? "", match.teamB?.[1] ?? ""];
+
+  return (
+    <div className="schedule-match-line schedule-match-line--compact m-0 text-[0.8rem] leading-snug">
+      <MatchTypeBadge type={match.type} label={parseTypeLabel(match.type)} />
+      <div className="schedule-match-line__body">
+        <PartialPlayerPair
+          className="schedule-match-line__side-a"
+          players={teamA}
+          highlightedPlayer={highlightedPlayer}
+        />
+        <span className="schedule-match-line__vs shrink-0 text-[0.62rem] font-semibold text-[var(--muted)]">
+          VS
+        </span>
+        <PartialPlayerPair
+          className="schedule-match-line__side-b"
+          players={teamB}
+          highlightedPlayer={highlightedPlayer}
+        />
+      </div>
+    </div>
+  );
+}
+
 function FreeMatchLine({
   match,
   highlightedPlayer,
@@ -147,8 +214,12 @@ export function ScheduleMatchView({
     return <span className="text-sm text-[var(--muted)]">배정 불가</span>;
   }
 
-  if (match.pending) {
+  if (isPendingMatch(match)) {
     return <span className="text-sm font-semibold text-[var(--muted)]">선수 배정</span>;
+  }
+
+  if (isPartialMatch(match)) {
+    return <PartialMatchLine match={match} highlightedPlayer={highlightedPlayer} />;
   }
 
   const teamDisplay = teamInfo ? parseTeamMatchDisplay(match, teamInfo) : null;

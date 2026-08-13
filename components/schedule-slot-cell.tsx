@@ -1,7 +1,7 @@
 import { MatchScoreBadge } from "@/components/match-score-badge";
 import { ScheduleMatchView } from "@/components/schedule-match-view";
 import { makeMatchKey, type MatchScore } from "@/lib/match-scores";
-import { isPendingMatch, isPlayableMatch } from "@/lib/match-utils";
+import { isPendingMatch, isPlayableMatch, isPartialMatch } from "@/lib/match-utils";
 import type { ScoreEditorTarget } from "@/components/match-score-sheet";
 import type { ManualMatchTarget } from "@/components/manual-match-sheet";
 import type { ScheduleMatch, TeamScheduleInfo } from "@/lib/types";
@@ -49,6 +49,24 @@ export function ScheduleSlotCell({
       >
         <div className="scorable-match-cell__match">
           <span className="text-sm font-semibold text-[var(--muted)]">선수 배정</span>
+        </div>
+        <div className="scorable-match-cell__aside">
+          <span className="scorable-match-cell__hint">탭</span>
+        </div>
+      </button>
+    );
+  }
+
+  if (manualMode && isPartialMatch(match)) {
+    return (
+      <button
+        type="button"
+        className={`scorable-match-cell scorable-match-cell--pending ${className}`.trim()}
+        onClick={() => onEditManual?.({ time, court, match })}
+        aria-label={`${time} 코트${court} 선수 배정`}
+      >
+        <div className="scorable-match-cell__match">
+          <ScheduleMatchView match={match} teamInfo={teamInfo} highlightedPlayer={highlightedPlayer} />
         </div>
         <div className="scorable-match-cell__aside">
           <span className="scorable-match-cell__hint">탭</span>
