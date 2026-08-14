@@ -31,7 +31,7 @@ export const DEFAULT_INPUT: ScheduleInput = {
   teamB: { ...DEFAULT_TEAM_B },
   courtCount: 1,
   startTime: "09:00",
-  endTime: "11:00",
+  endTime: "13:30",
   matchMinutes: 30,
   types: ["WD"],
 };

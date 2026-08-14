@@ -129,7 +129,7 @@ export function TournamentGenerator() {
   );
   const [resultsPulse, setResultsPulse] = useState(false);
   const [generateFlash, setGenerateFlash] = useState<GenerationFeedbackType | null>(null);
-  const [durationHours, setDurationHours] = useState<DurationHours | null>(2);
+  const [durationHours, setDurationHours] = useState<DurationHours | null>(4.5);
   const [eventId, setEventId] = useState<string | null>(null);
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [rosterSaving, setRosterSaving] = useState(false);

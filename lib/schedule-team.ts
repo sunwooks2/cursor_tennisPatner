@@ -1,6 +1,8 @@
 import {
   buildCourtPreferredTypes,
   computeCourtTypePenalty,
+  computeMxdEqualityPenalty,
+  computeMxdSharePenalty,
   computeTypeBalancePenalty,
   createSlotBusy,
   COURT_TYPE_PENALTY_WEIGHT,
@@ -12,11 +14,14 @@ import {
   makeTimeSlots,
   occupySlotPlayers,
   optimizeCourtAssignmentsPerSlot,
+  orderPlayersForType,
   orderTypesForCourt,
   pairKey,
   SCHEDULE_CANDIDATE_ATTEMPTS,
   shouldPinCourtTypes,
   shuffledCopy,
+  targetEqualMxdMatches,
+  MXD_EQUALITY_PENALTY_WEIGHT,
   TYPE_BALANCE_PENALTY_WEIGHT,
   type RandFn,
   type TypeCountRecord,
@@ -70,6 +75,8 @@ function makeTeamMatch(
   slotBusy: ReadonlySet<string>,
   activeTypes: readonly MatchType[],
   allMales: readonly string[],
+  allFemales: readonly string[],
+  mxdMatchTarget: number,
   preferredCourtType?: MatchType
 ): MatchCandidate | null {
   let teamA: [string, string];
@@ -88,10 +95,30 @@ function makeTeamMatch(
     teamA = [aFemales[0], aFemales[1]];
     teamB = [bFemales[0], bFemales[1]];
   } else {
-    const aMales = shuffledCopy(excludeBusyPlayers(teamAMales, slotBusy), rand);
-    const aFemales = shuffledCopy(excludeBusyPlayers(teamAFemales, slotBusy), rand);
-    const bMales = shuffledCopy(excludeBusyPlayers(teamBMales, slotBusy), rand);
-    const bFemales = shuffledCopy(excludeBusyPlayers(teamBFemales, slotBusy), rand);
+    const aMales = orderPlayersForType(
+      excludeBusyPlayers(teamAMales, slotBusy),
+      type,
+      state.typeCountByPlayer,
+      rand
+    );
+    const aFemales = orderPlayersForType(
+      excludeBusyPlayers(teamAFemales, slotBusy),
+      type,
+      state.typeCountByPlayer,
+      rand
+    );
+    const bMales = orderPlayersForType(
+      excludeBusyPlayers(teamBMales, slotBusy),
+      type,
+      state.typeCountByPlayer,
+      rand
+    );
+    const bFemales = orderPlayersForType(
+      excludeBusyPlayers(teamBFemales, slotBusy),
+      type,
+      state.typeCountByPlayer,
+      rand
+    );
     if (!aMales[0] || !aFemales[0] || !bMales[0] || !bFemales[0]) return null;
     teamA = [aMales[0], aFemales[0]];
     teamB = [bMales[0], bFemales[0]];
@@ -118,6 +145,20 @@ function makeTeamMatch(
     state.typeCountByPlayer,
     activeTypes,
     allMales
+  );
+  const mxdEqualityPenalty = computeMxdEqualityPenalty(
+    players,
+    type,
+    state.typeCountByPlayer,
+    allMales,
+    allFemales,
+    activeTypes
+  );
+  const mxdSharePenalty = computeMxdSharePenalty(
+    type,
+    state.typeCountByPlayer,
+    activeTypes,
+    mxdMatchTarget
   );
   const courtTypePenalty = computeCourtTypePenalty(type, preferredCourtType);
 
@@ -146,6 +187,8 @@ function makeTeamMatch(
       playPenalty * 20 +
       partnerPenalty * 5 +
       typeBalancePenalty * TYPE_BALANCE_PENALTY_WEIGHT +
+      mxdEqualityPenalty * MXD_EQUALITY_PENALTY_WEIGHT +
+      mxdSharePenalty +
       courtTypePenalty * COURT_TYPE_PENALTY_WEIGHT +
       oppPenalty * 3 +
       duplicatePenalty,
@@ -229,6 +272,7 @@ export function generateTeamSchedule(input: ScheduleInput, seed: number): Genera
 
   const allPlayers = [...teamAMales, ...teamAFemales, ...teamBMales, ...teamBFemales];
   const allMales = [...teamAMales, ...teamBMales];
+  const allFemales = [...teamAFemales, ...teamBFemales];
   const state: ScheduleState = {
     playCount: new Map(),
     partnerCount: new Map(),
@@ -247,6 +291,7 @@ export function generateTeamSchedule(input: ScheduleInput, seed: number): Genera
   const courtPreferredTypes = pinCourtTypes
     ? buildCourtPreferredTypes(input.courtCount, input.types)
     : [];
+  const mxdMatchTarget = targetEqualMxdMatches(allMales.length, allFemales.length, totalMatches);
 
   for (const time of slots) {
     const slotBusy = enforceSlotUnique ? createSlotBusy() : null;
@@ -269,6 +314,8 @@ export function generateTeamSchedule(input: ScheduleInput, seed: number): Genera
             slotBusyForMatch,
             input.types,
             allMales,
+            allFemales,
+            mxdMatchTarget,
             preferredCourtType
           );
           if (match && isMatchSlotAvailable(match.players, slotBusyForMatch)) {

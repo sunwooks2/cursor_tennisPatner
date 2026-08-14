@@ -2,6 +2,8 @@ import {
   buildPlayers,
   buildCourtPreferredTypes,
   computeCourtTypePenalty,
+  computeMxdEqualityPenalty,
+  computeMxdSharePenalty,
   computeTypeBalancePenalty,
   createSlotBusy,
   COURT_TYPE_PENALTY_WEIGHT,
@@ -13,13 +15,15 @@ import {
   makeTimeSlots,
   occupySlotPlayers,
   optimizeCourtAssignmentsPerSlot,
+  orderPlayersForType,
   orderTypesForCourt,
   pairKey,
   parseTypeLabel,
   SCHEDULE_CANDIDATE_ATTEMPTS,
   shouldPinCourtTypes,
-  shuffledCopy,
+  targetEqualMxdMatches,
   toMinute,
+  MXD_EQUALITY_PENALTY_WEIGHT,
   TYPE_BALANCE_PENALTY_WEIGHT,
   type RandFn,
   type TypeCountRecord,
@@ -61,12 +65,23 @@ function makeMatch(
   rand: RandFn,
   slotBusy: ReadonlySet<string>,
   activeTypes: readonly MatchType[],
+  mxdMatchTarget: number,
   preferredCourtType?: MatchType
 ): MatchCandidate | null {
   const needed =
     type === "MD" ? (["M", "M", "M", "M"] as const) : type === "WD" ? (["F", "F", "F", "F"] as const) : (["M", "M", "F", "F"] as const);
-  const malePool = shuffledCopy(excludeBusyPlayers(males, slotBusy), rand);
-  const femalePool = shuffledCopy(excludeBusyPlayers(females, slotBusy), rand);
+  const malePool = orderPlayersForType(
+    excludeBusyPlayers(males, slotBusy),
+    type,
+    state.typeCountByPlayer,
+    rand
+  );
+  const femalePool = orderPlayersForType(
+    excludeBusyPlayers(females, slotBusy),
+    type,
+    state.typeCountByPlayer,
+    rand
+  );
   const selectedM: string[] = [];
   const selectedF: string[] = [];
 
@@ -113,6 +128,20 @@ function makeMatch(
     activeTypes,
     males
   );
+  const mxdEqualityPenalty = computeMxdEqualityPenalty(
+    players,
+    type,
+    state.typeCountByPlayer,
+    males,
+    females,
+    activeTypes
+  );
+  const mxdSharePenalty = computeMxdSharePenalty(
+    type,
+    state.typeCountByPlayer,
+    activeTypes,
+    mxdMatchTarget
+  );
   const courtTypePenalty = computeCourtTypePenalty(type, preferredCourtType);
 
   const projectedCounts = new Map(state.playCount);
@@ -140,6 +169,8 @@ function makeMatch(
       playPenalty * 20 +
       partnerPenalty * 5 +
       typeBalancePenalty * TYPE_BALANCE_PENALTY_WEIGHT +
+      mxdEqualityPenalty * MXD_EQUALITY_PENALTY_WEIGHT +
+      mxdSharePenalty +
       courtTypePenalty * COURT_TYPE_PENALTY_WEIGHT +
       oppPenalty * 3 +
       duplicatePenalty,
@@ -197,6 +228,7 @@ export function generateFreeSchedule(input: ScheduleInput, seed: number): Genera
   const courtPreferredTypes = pinCourtTypes
     ? buildCourtPreferredTypes(input.courtCount, input.types)
     : [];
+  const mxdMatchTarget = targetEqualMxdMatches(males.length, females.length, totalMatches);
 
   for (const time of slots) {
     const slotBusy = enforceSlotUnique ? createSlotBusy() : null;
@@ -216,6 +248,7 @@ export function generateFreeSchedule(input: ScheduleInput, seed: number): Genera
             rand,
             slotBusyForMatch,
             input.types,
+            mxdMatchTarget,
             preferredCourtType
           );
           if (match && isMatchSlotAvailable(match.players, slotBusyForMatch)) {

@@ -106,9 +106,69 @@ export const SCHEDULE_CANDIDATE_ATTEMPTS = 60;
 /** 코트별 유형 고정 선호(페어×5, 유형균형×4보다 낮음) */
 export const COURT_TYPE_PENALTY_WEIGHT = 3;
 
+/** 남복·여복·혼복 전부 선택 시 인당 혼복 = 예상 경기수의 절반 + 1 */
+export const MXD_PER_PLAYER_EXTRA = 1;
+
+/** 인당 혼복 횟수 균등 패널티 가중치 */
+export const MXD_EQUALITY_PENALTY_WEIGHT = 25000;
+
+/** 목표 혼복 경기 수 미달 시 남복/여복 후보 패널티 */
+export const MXD_SHARE_MISS_PENALTY = 400000;
+
+export function hasAllMatchTypes(types: readonly MatchType[]): boolean {
+  return types.includes("MD") && types.includes("WD") && types.includes("MXD");
+}
+
+/**
+ * 인당 총 경기 수를 맞춘 채, 인당 혼복을 목표(절반+1)에 가장 가깝게.
+ * 남6·여6·24경기면 혼복 5는 남복/여복 슬롯이 4로 안 나누어져 불가능 → 혼복 6.
+ */
+export function targetEqualMxdMatches(
+  maleCount: number,
+  femaleCount: number,
+  totalMatches: number
+): number {
+  if (totalMatches <= 0 || maleCount <= 0 || femaleCount <= 0) return 0;
+
+  const playerCount = maleCount + femaleCount;
+  const expectedPlay = (totalMatches * 4) / playerCount;
+  const desiredPerPlayer = Math.floor(expectedPlay / 2) + MXD_PER_PLAYER_EXTRA;
+  const playIsInteger = Number.isInteger(expectedPlay);
+
+  let bestX = 0;
+  let bestDist = Number.POSITIVE_INFINITY;
+
+  for (let mxdMatches = 0; mxdMatches <= totalMatches; mxdMatches += 1) {
+    const maleMxdSlots = mxdMatches * 2;
+    const femaleMxdSlots = mxdMatches * 2;
+    if (maleMxdSlots % maleCount !== 0 || femaleMxdSlots % femaleCount !== 0) continue;
+
+    const mxdPerMale = maleMxdSlots / maleCount;
+    const mxdPerFemale = femaleMxdSlots / femaleCount;
+    if (mxdPerMale !== mxdPerFemale) continue;
+
+    if (playIsInteger) {
+      const restMale = maleCount * expectedPlay - maleMxdSlots;
+      const restFemale = femaleCount * expectedPlay - femaleMxdSlots;
+      if (restMale < 0 || restFemale < 0) continue;
+      if (restMale % 4 !== 0 || restFemale % 4 !== 0) continue;
+      if (restMale / 4 + restFemale / 4 !== totalMatches - mxdMatches) continue;
+    }
+
+    const dist = Math.abs(mxdPerMale - desiredPerPlayer);
+    if (dist < bestDist || (dist === bestDist && mxdMatches > bestX)) {
+      bestDist = dist;
+      bestX = mxdMatches;
+    }
+  }
+
+  return bestX;
+}
+
 /**
  * 코트별 선호 유형 배정.
- * - 코트 수 >= 유형 수: 유형 순서대로 1코트씩, 남는 코트는 마지막 유형
+ * - 남복·여복·혼복 전부: 코트의 절반 이상을 혼복으로
+ * - 그 외 코트 수 >= 유형 수: 유형 순서대로 1코트씩, 남는 코트는 마지막 유형
  * - 코트 수 < 유형 수: 앞 코트부터 유형 순서대로 1:1
  */
 export function buildCourtPreferredTypes(
@@ -116,6 +176,18 @@ export function buildCourtPreferredTypes(
   types: readonly MatchType[]
 ): MatchType[] {
   if (courtCount <= 0 || types.length === 0) return [];
+
+  if (hasAllMatchTypes(types) && courtCount >= 2) {
+    const mxdCourts = Math.max(Math.ceil(courtCount / 2), courtCount - 2);
+    const rest = courtCount - mxdCourts;
+    const mdCourts = Math.ceil(rest / 2);
+    const wdCourts = rest - mdCourts;
+    const preferences: MatchType[] = [];
+    for (let i = 0; i < mdCourts; i += 1) preferences.push("MD");
+    for (let i = 0; i < wdCourts; i += 1) preferences.push("WD");
+    while (preferences.length < courtCount) preferences.push("MXD");
+    return preferences;
+  }
 
   const preferences: MatchType[] = [];
   for (let i = 0; i < types.length && preferences.length < courtCount; i += 1) {
@@ -227,8 +299,8 @@ function typesForPlayer(player: string, males: readonly string[], activeTypes: r
 
 /**
  * 선수별 유형 편중 패널티.
- * - 편중 악화(delta)를 강하게 징벌
- * - 3:1 이상(newSpread >= 2) 추가 징벌
+ * - 남복·여복·혼복 전부: 혼복이 동성복식보다 적지 않게 (혼복이 더 많은 것은 허용)
+ * - 그 외: 편중 악화(delta)를 강하게 징벌, 3:1 이상(newSpread >= 2) 추가 징벌
  */
 export function computeTypeBalancePenalty(
   players: string[],
@@ -238,20 +310,94 @@ export function computeTypeBalancePenalty(
   males: readonly string[]
 ): number {
   let penalty = 0;
+  const preferMxd = hasAllMatchTypes(activeTypes);
+
   for (const player of players) {
     const playerTypes = typesForPlayer(player, males, activeTypes);
     if (playerTypes.length < 2) continue;
 
     const counts = typeCountByPlayer.get(player) ?? emptyTypeCounts();
+    const projected = { ...counts, [matchType]: counts[matchType] + 1 };
+
+    if (preferMxd) {
+      const isMale = males.includes(player);
+      const genderType: MatchType = isMale ? "MD" : "WD";
+      const genderCount = projected[genderType];
+      const mxdCount = projected.MXD;
+      if (genderCount > mxdCount) {
+        penalty += (genderCount - mxdCount) * 6;
+      }
+      continue;
+    }
+
     const oldValues = playerTypes.map((type) => counts[type]);
     const oldSpread = Math.max(...oldValues) - Math.min(...oldValues);
-
-    const projected = { ...counts, [matchType]: counts[matchType] + 1 };
     const newValues = playerTypes.map((type) => projected[type]);
     const newSpread = Math.max(...newValues) - Math.min(...newValues);
-
     const worsening = Math.max(0, newSpread - oldSpread);
     penalty += worsening * 4 + newSpread + (newSpread >= 2 ? newSpread * 3 : 0);
   }
   return penalty;
+}
+
+function mxdSpread(players: readonly string[], counts: (player: string) => number): number {
+  if (players.length === 0) return 0;
+  const values = players.map(counts);
+  return Math.max(...values) - Math.min(...values);
+}
+
+/** 성별 안에서 인당 혼복 횟수 편차 패널티 */
+export function computeMxdEqualityPenalty(
+  assignedPlayers: readonly string[],
+  matchType: MatchType,
+  typeCountByPlayer: ReadonlyMap<string, TypeCountRecord>,
+  males: readonly string[],
+  females: readonly string[],
+  activeTypes: readonly MatchType[]
+): number {
+  if (!hasAllMatchTypes(activeTypes) || matchType !== "MXD") return 0;
+
+  const assigned = new Set(assignedPlayers);
+  const countOf = (player: string) =>
+    (typeCountByPlayer.get(player)?.MXD ?? 0) + (assigned.has(player) ? 1 : 0);
+
+  return mxdSpread(males, countOf) + mxdSpread(females, countOf);
+}
+
+/** 목표 혼복 경기 수에 못 미치면 남복/여복을 징벌 */
+export function computeMxdSharePenalty(
+  matchType: MatchType,
+  typeCountByPlayer: ReadonlyMap<string, TypeCountRecord>,
+  activeTypes: readonly MatchType[],
+  mxdMatchTarget: number
+): number {
+  if (!hasAllMatchTypes(activeTypes) || mxdMatchTarget <= 0) return 0;
+
+  let mxdPlayerMatches = 0;
+  for (const counts of typeCountByPlayer.values()) {
+    mxdPlayerMatches += counts.MXD;
+  }
+  const currentMxd = mxdPlayerMatches / 4;
+
+  if (matchType === "MXD" && currentMxd >= mxdMatchTarget) {
+    return MXD_SHARE_MISS_PENALTY;
+  }
+  if (matchType !== "MXD" && currentMxd < mxdMatchTarget) {
+    return MXD_SHARE_MISS_PENALTY;
+  }
+  return 0;
+}
+
+/** 혼복은 혼복 횟수가 적은 선수부터 뽑도록 정렬 */
+export function orderPlayersForType(
+  pool: string[],
+  matchType: MatchType,
+  typeCountByPlayer: ReadonlyMap<string, TypeCountRecord>,
+  rand: RandFn
+): string[] {
+  const shuffled = shuffledCopy(pool, rand);
+  if (matchType !== "MXD") return shuffled;
+  return shuffled.sort(
+    (a, b) => (typeCountByPlayer.get(a)?.MXD ?? 0) - (typeCountByPlayer.get(b)?.MXD ?? 0)
+  );
 }
