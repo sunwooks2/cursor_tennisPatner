@@ -165,6 +165,59 @@ export function targetEqualMxdMatches(
   return bestX;
 }
 
+/** 여유 코트 시간이 있을 때 인당 상한: 혼복 3 + 동성복식 4 */
+export const MXD_CAP_PER_PLAYER = 3;
+export const GENDER_CAP_PER_PLAYER = 4;
+
+export type TypeQuotaRecord = TypeCountRecord;
+
+export function shouldCapPlayWithRest(
+  maleCount: number,
+  femaleCount: number,
+  totalMatches: number,
+  types: readonly MatchType[]
+): boolean {
+  if (!hasAllMatchTypes(types) || maleCount <= 0 || femaleCount <= 0 || totalMatches <= 0) {
+    return false;
+  }
+  const quotas = targetTypeQuotas(maleCount, femaleCount, totalMatches);
+  return quotaTotal(quotas) < totalMatches;
+}
+
+/**
+ * 인당 혼복 3·동성복식 4를 채울 경기 수.
+ * 남6·여6이면 혼복 9 + 남복 6 + 여복 6 = 21경기.
+ */
+export function targetTypeQuotas(
+  maleCount: number,
+  femaleCount: number,
+  totalMatches: number
+): TypeQuotaRecord {
+  const mxd = Math.min(
+    totalMatches,
+    Math.floor((MXD_CAP_PER_PLAYER * maleCount) / 2),
+    Math.floor((MXD_CAP_PER_PLAYER * femaleCount) / 2)
+  );
+  const maxFilled = Math.min(
+    totalMatches,
+    Math.floor(((maleCount + femaleCount) * (MXD_CAP_PER_PLAYER + GENDER_CAP_PER_PLAYER)) / 4)
+  );
+  const rest = Math.max(0, maxFilled - mxd);
+  let md = Math.min(rest, Math.floor((maleCount * GENDER_CAP_PER_PLAYER) / 4));
+  let wd = Math.min(rest - md, Math.floor((femaleCount * GENDER_CAP_PER_PLAYER) / 4));
+  let leftover = rest - md - wd;
+  while (leftover > 0) {
+    if (md <= wd) md += 1;
+    else wd += 1;
+    leftover -= 1;
+  }
+  return { MD: md, WD: wd, MXD: mxd };
+}
+
+export function quotaTotal(quotas: TypeQuotaRecord): number {
+  return quotas.MD + quotas.WD + quotas.MXD;
+}
+
 /**
  * 코트별 선호 유형 배정.
  * - 남복·여복·혼복 전부: 코트의 절반 이상을 혼복으로

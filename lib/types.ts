@@ -45,6 +45,7 @@ export interface ScheduleMatch {
   time: string;
   court: number;
   empty?: boolean;
+  rest?: boolean;
   pending?: boolean;
   type?: MatchType;
   teamA?: [string, string];

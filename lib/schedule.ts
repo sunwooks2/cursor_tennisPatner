@@ -21,7 +21,10 @@ import {
   parseTypeLabel,
   SCHEDULE_CANDIDATE_ATTEMPTS,
   shouldPinCourtTypes,
+  shouldCapPlayWithRest,
   targetEqualMxdMatches,
+  targetTypeQuotas,
+  quotaTotal,
   toMinute,
   MXD_EQUALITY_PENALTY_WEIGHT,
   TYPE_BALANCE_PENALTY_WEIGHT,
@@ -228,17 +231,31 @@ export function generateFreeSchedule(input: ScheduleInput, seed: number): Genera
   const courtPreferredTypes = pinCourtTypes
     ? buildCourtPreferredTypes(input.courtCount, input.types)
     : [];
-  const mxdMatchTarget = targetEqualMxdMatches(males.length, females.length, totalMatches);
+  const capQuotas = shouldCapPlayWithRest(males.length, females.length, totalMatches, input.types)
+    ? targetTypeQuotas(males.length, females.length, totalMatches)
+    : null;
+  const mxdMatchTarget = capQuotas
+    ? capQuotas.MXD
+    : targetEqualMxdMatches(males.length, females.length, totalMatches);
+  const committedTypes = emptyTypeCounts();
+  const fillLimit = capQuotas ? quotaTotal(capQuotas) : totalMatches;
 
   for (const time of slots) {
     const slotBusy = enforceSlotUnique ? createSlotBusy() : null;
 
     for (let court = 1; court <= input.courtCount; court += 1) {
+      const filledCount = committedTypes.MD + committedTypes.WD + committedTypes.MXD;
+      if (filledCount >= fillLimit) {
+        schedule.push({ time, court, empty: true, rest: true });
+        continue;
+      }
+
       const candidates: MatchCandidate[] = [];
       const preferredCourtType = pinCourtTypes ? courtPreferredTypes[court - 1] : undefined;
       const typeRotation = orderTypesForCourt(input.types, preferredCourtType, rand);
       const slotBusyForMatch = slotBusy ?? new Set<string>();
       for (const type of typeRotation) {
+        if (capQuotas && committedTypes[type] >= capQuotas[type]) continue;
         for (let i = 0; i < SCHEDULE_CANDIDATE_ATTEMPTS; i += 1) {
           const match = makeMatch(
             type,
@@ -263,6 +280,7 @@ export function generateFreeSchedule(input: ScheduleInput, seed: number): Genera
       candidates.sort((a, b) => a.score - b.score);
       const winner = candidates[0];
       commitMatch(winner, state);
+      committedTypes[winner.type] += 1;
       if (slotBusy) occupySlotPlayers(slotBusy, winner.players);
       schedule.push({
         time,
@@ -357,7 +375,7 @@ export function isCurrentSlot(timeLabel: string, matchMinutes: number): boolean 
 }
 
 export function matchToText(match: ScheduleMatch): string {
-  if (match.empty) return "배정 실패";
+  if (match.empty) return match.rest ? "휴식" : "배정 실패";
   if (match.pending) return "선수 배정";
   if (!match.teamA || !match.teamB || !match.type) return "선수 배정";
 

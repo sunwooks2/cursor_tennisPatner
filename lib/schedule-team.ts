@@ -20,7 +20,10 @@ import {
   SCHEDULE_CANDIDATE_ATTEMPTS,
   shouldPinCourtTypes,
   shuffledCopy,
+  shouldCapPlayWithRest,
   targetEqualMxdMatches,
+  targetTypeQuotas,
+  quotaTotal,
   MXD_EQUALITY_PENALTY_WEIGHT,
   TYPE_BALANCE_PENALTY_WEIGHT,
   type RandFn,
@@ -291,17 +294,36 @@ export function generateTeamSchedule(input: ScheduleInput, seed: number): Genera
   const courtPreferredTypes = pinCourtTypes
     ? buildCourtPreferredTypes(input.courtCount, input.types)
     : [];
-  const mxdMatchTarget = targetEqualMxdMatches(allMales.length, allFemales.length, totalMatches);
+  const capQuotas = shouldCapPlayWithRest(
+    allMales.length,
+    allFemales.length,
+    totalMatches,
+    input.types
+  )
+    ? targetTypeQuotas(allMales.length, allFemales.length, totalMatches)
+    : null;
+  const mxdMatchTarget = capQuotas
+    ? capQuotas.MXD
+    : targetEqualMxdMatches(allMales.length, allFemales.length, totalMatches);
+  const committedTypes = emptyTypeCounts();
+  const fillLimit = capQuotas ? quotaTotal(capQuotas) : totalMatches;
 
   for (const time of slots) {
     const slotBusy = enforceSlotUnique ? createSlotBusy() : null;
 
     for (let court = 1; court <= input.courtCount; court += 1) {
+      const filledCount = committedTypes.MD + committedTypes.WD + committedTypes.MXD;
+      if (filledCount >= fillLimit) {
+        schedule.push({ time, court, empty: true, rest: true });
+        continue;
+      }
+
       const candidates: MatchCandidate[] = [];
       const preferredCourtType = pinCourtTypes ? courtPreferredTypes[court - 1] : undefined;
       const typeRotation = orderTypesForCourt(input.types, preferredCourtType, rand);
       const slotBusyForMatch = slotBusy ?? new Set<string>();
       for (const type of typeRotation) {
+        if (capQuotas && committedTypes[type] >= capQuotas[type]) continue;
         for (let i = 0; i < SCHEDULE_CANDIDATE_ATTEMPTS; i += 1) {
           const match = makeTeamMatch(
             type,
@@ -330,6 +352,7 @@ export function generateTeamSchedule(input: ScheduleInput, seed: number): Genera
       candidates.sort((a, b) => a.score - b.score);
       const winner = candidates[0];
       commitMatch(winner, state);
+      committedTypes[winner.type] += 1;
       if (slotBusy) occupySlotPlayers(slotBusy, winner.players);
       schedule.push({
         time,

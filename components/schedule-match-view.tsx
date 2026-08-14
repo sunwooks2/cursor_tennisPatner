@@ -211,7 +211,7 @@ export function ScheduleMatchView({
   highlightedPlayer = null,
 }: ScheduleMatchViewProps) {
   if (!match || match.empty) {
-    return <span className="text-sm text-[var(--muted)]">배정 불가</span>;
+    return <span className="text-sm text-[var(--muted)]">{match?.rest ? "휴식" : "배정 불가"}</span>;
   }
 
   if (isPendingMatch(match)) {
