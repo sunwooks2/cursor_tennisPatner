@@ -538,6 +538,45 @@ body {
   min-height: 2.75rem;
 }
 
+/* 시간대 끌어서 옮기기 */
+.slot-drag-handle {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.slot-drag-handle__grip {
+  color: #a3b1c2;
+  font-size: 0.7rem;
+  letter-spacing: -0.1em;
+}
+
+.slot-drag-touch {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.slot-dragging-active,
+.slot-dragging-active * {
+  cursor: grabbing !important;
+}
+
+.slot-dragging {
+  opacity: 0.45;
+  outline: 2px dashed var(--primary-border);
+  outline-offset: -2px;
+}
+
+.slot-drop-before {
+  box-shadow: inset 0 3px 0 var(--primary-text);
+}
+
+.slot-drop-after {
+  box-shadow: inset 0 -3px 0 var(--primary-text);
+}
+
 .court-capacity-hint {
   margin: 0;
   border-radius: 0.625rem;

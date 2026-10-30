@@ -1,3 +1,4 @@
+import { formatSlotOrder, isIdentitySlotOrder } from "@/lib/slot-order";
 import type { ScheduleInput } from "@/lib/types";
 
 function appendTeamRosterParams(q: URLSearchParams, prefix: string, roster: ScheduleInput["teamA"]): void {
@@ -15,7 +16,8 @@ function appendTeamRosterParams(q: URLSearchParams, prefix: string, roster: Sche
 export function buildScheduleSearchParams(
   input: ScheduleInput,
   seed: number,
-  eventId?: string | null
+  eventId?: string | null,
+  slotOrder?: readonly number[] | null
 ): URLSearchParams {
   const q = new URLSearchParams({
     c: String(input.courtCount),
@@ -39,6 +41,10 @@ export function buildScheduleSearchParams(
 
   if (eventId) {
     q.set("eid", eventId);
+  }
+
+  if (slotOrder && !isIdentitySlotOrder(slotOrder)) {
+    q.set("so", formatSlotOrder(slotOrder));
   }
 
   if (input.mode === "manual") {
@@ -72,9 +78,10 @@ export function buildScheduleSearchParams(
 export function buildScheduleShareUrl(
   input: ScheduleInput,
   seed: number,
-  eventId?: string | null
+  eventId?: string | null,
+  slotOrder?: readonly number[] | null
 ): string {
-  return `${window.location.origin}?${buildScheduleSearchParams(input, seed, eventId).toString()}`;
+  return `${window.location.origin}?${buildScheduleSearchParams(input, seed, eventId, slotOrder).toString()}`;
 }
 
 export function syncScheduleUrl(input: ScheduleInput, seed: number, eventId?: string | null): void {

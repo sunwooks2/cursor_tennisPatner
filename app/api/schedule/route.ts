@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { parseManualSchedule } from "@/lib/schedule-manual";
 import { postToGoogleScript } from "@/lib/google-script-server";
+import { normalizeSlotOrderValue } from "@/lib/slot-order";
 import type { ManualLayout } from "@/lib/types";
 
 const MAX_EID_LENGTH = 32;
@@ -18,12 +19,17 @@ function normalizeSchedulePayload(value: unknown) {
     mode?: string;
     manualLayout?: string;
     schedule?: unknown;
+    slotOrder?: unknown;
   };
+  const slotOrder = normalizeSlotOrderValue(raw.slotOrder);
+  if (raw.mode === "auto") {
+    return { mode: "auto" as const, slotOrder };
+  }
   if (raw.mode !== "manual") return null;
   const manualLayout: ManualLayout = raw.manualLayout === "team" ? "team" : "free";
   const schedule = parseManualSchedule(raw.schedule);
   if (!schedule) return null;
-  return { mode: "manual" as const, manualLayout, schedule };
+  return { mode: "manual" as const, manualLayout, schedule, slotOrder };
 }
 
 export async function GET(req: Request) {

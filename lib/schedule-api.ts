@@ -1,4 +1,4 @@
-export interface PersistedSchedulePayload {
+export interface PersistedManualSchedule {
   mode: "manual";
   manualLayout: "free" | "team";
   schedule: Array<{
@@ -10,7 +10,17 @@ export interface PersistedSchedulePayload {
     teamA?: [string, string];
     teamB?: [string, string];
   }>;
+  /** 시간대 순서 변경 (없으면 생성된 순서) */
+  slotOrder?: number[] | null;
 }
+
+/** 자동 대진은 시드로 다시 만들 수 있어 시간대 순서만 저장 */
+export interface PersistedAutoSchedule {
+  mode: "auto";
+  slotOrder: number[] | null;
+}
+
+export type PersistedSchedulePayload = PersistedManualSchedule | PersistedAutoSchedule;
 
 export async function fetchEventSchedule(eventId: string): Promise<PersistedSchedulePayload | null> {
   const res = await fetch(`/api/schedule?eid=${encodeURIComponent(eventId)}`);

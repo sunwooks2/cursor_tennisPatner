@@ -1,6 +1,15 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  FormEvent,
+  type MouseEvent as ReactMouseEvent,
+  type TouchEvent as ReactTouchEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -64,6 +73,17 @@ import {
   shareScheduleLink,
 } from "@/lib/share-link";
 import { isRestSlotForPlayer } from "@/lib/match-highlight";
+import {
+  applySlotOrder,
+  formatSlotOrder,
+  isIdentitySlotOrder,
+  moveSlot,
+  parseSlotOrder,
+  resolveSlotOrder,
+  type SlotOrder,
+} from "@/lib/slot-order";
+import { useSlotDrag, type SlotDropPosition } from "@/lib/use-slot-drag";
+import { useSharedSlotOrder } from "@/lib/use-shared-slot-order";
 import { RestTimeView } from "@/components/rest-time-view";
 import { getFilterChipClass } from "@/lib/match-theme";
 import {
@@ -118,7 +138,9 @@ export function TournamentGenerator() {
   const searchParams = useSearchParams();
   const [input, setInput] = useState<ScheduleInput>(DEFAULT_INPUT);
   const [seed, setSeed] = useState(Date.now());
-  const [generated, setGenerated] = useState<GeneratedSchedule | null>(null);
+  const [rawGenerated, setGenerated] = useState<GeneratedSchedule | null>(null);
+  /** 시간대 순서 변경 (null이면 생성된 순서) */
+  const [slotOrder, setSlotOrder] = useState<SlotOrder | null>(null);
   const [courtFilter, setCourtFilter] = useState<CourtFilter>("ALL");
   const [highlightedPlayer, setHighlightedPlayer] = useState<string | null>(null);
   const [initialized, setInitialized] = useState(false);
@@ -178,6 +200,7 @@ export function TournamentGenerator() {
       }
       const result = generateSchedule(nextInput, nextSeed);
       const eid = nextEventId ?? createEventId();
+      if (nextSeed !== seedRef.current) setSlotOrder(null);
       setInput(nextInput);
       setSeed(nextSeed);
       setEventId(eid);
@@ -200,8 +223,17 @@ export function TournamentGenerator() {
     [triggerGenerationFeedback]
   );
 
-  const { scores: matchScores, saving: scoreSaving, save: saveScore, clear: clearScore } =
+  const { scores: rawMatchScores, saving: scoreSaving, save: saveScore, clear: clearScore } =
     useMatchScores(eventId);
+
+  // 화면에는 시간대 순서를 바꾼 대진·점수를 보여주고, 저장은 원래 시간 기준
+  const slotOrderView = useMemo(
+    () => (rawGenerated ? applySlotOrder(rawGenerated, rawMatchScores, slotOrder) : null),
+    [rawGenerated, rawMatchScores, slotOrder]
+  );
+  const generated = slotOrderView?.generated ?? null;
+  const matchScores = slotOrderView?.scores ?? rawMatchScores;
+  const toOriginalTime = slotOrderView?.toOriginalTime ?? ((time: string) => time);
 
   useEffect(() => {
     if (initialized) return;
@@ -212,6 +244,8 @@ export function TournamentGenerator() {
       const parsedEventId = parseEventIdFromSearchParams(searchParams);
       let mergedInput = parsedInput;
       let rosterLoaded = false;
+      /** 서버에 저장된 시간대 순서 (undefined면 저장된 값 없음 → 링크의 so 사용) */
+      let serverSlotOrder: SlotOrder | null | undefined;
 
       if (parsedEventId) {
         try {
@@ -252,9 +286,10 @@ export function TournamentGenerator() {
             let schedule = base.schedule;
             try {
               const persisted = await fetchEventSchedule(parsedEventId);
-              if (persisted?.schedule) {
+              if (persisted?.mode === "manual") {
                 const parsed = parseManualSchedule(persisted.schedule);
                 if (parsed) schedule = parsed;
+                serverSlotOrder = persisted.slotOrder ?? null;
               }
             } catch {
               // schedule fetch failure should not block view
@@ -266,10 +301,22 @@ export function TournamentGenerator() {
           }
         }
       } else if (searchParams.has("seed") && mergedInput.mode !== "manual" && !validationError) {
+        if (parsedEventId) {
+          try {
+            const persisted = await fetchEventSchedule(parsedEventId);
+            if (persisted) serverSlotOrder = persisted.slotOrder ?? null;
+          } catch {
+            // 순서 불러오기 실패 시 링크의 순서 사용
+          }
+          if (cancelled) return;
+        }
         runGenerate(mergedInput, parsedSeed, undefined, parsedEventId);
       } else if (isAutoShared && validationError) {
         setSharedLoadError(validationError);
       }
+      setSlotOrder(
+        serverSlotOrder !== undefined ? serverSlotOrder : parseSlotOrder(searchParams.get("so"))
+      );
       setInitialized(true);
     }
 
@@ -414,7 +461,8 @@ export function TournamentGenerator() {
         await saveEventSchedule(eventId, {
           mode: "manual",
           manualLayout: input.manualLayout,
-          schedule: generated.schedule,
+          schedule: rawGenerated?.schedule ?? [],
+          slotOrder,
         });
       } catch {
         alert("대진표 저장에 실패했습니다.");
@@ -422,7 +470,7 @@ export function TournamentGenerator() {
       }
     }
 
-    const url = buildScheduleShareUrl(input, seed, eventId);
+    const url = buildScheduleShareUrl(input, seed, eventId, slotOrder);
     try {
       const result = await shareScheduleLink(url);
       if (result === "shared") {
@@ -446,9 +494,9 @@ export function TournamentGenerator() {
       const roster = rosterFromInput(nextInput);
       await saveEventRoster(eventId, roster);
       rosterSnapshotRef.current = JSON.stringify(roster);
-      if (nextInput.mode === "manual" && generated) {
+      if (nextInput.mode === "manual" && rawGenerated) {
         setInput(nextInput);
-        setGenerated(rebuildManualGenerated(generated, generated.schedule, nextInput));
+        setGenerated(rebuildManualGenerated(rawGenerated, rawGenerated.schedule, nextInput));
       } else {
         runGenerate(nextInput, seed, undefined, eventId);
       }
@@ -468,16 +516,17 @@ export function TournamentGenerator() {
     teamA: [string, string];
     teamB: [string, string];
   }) => {
-    if (!generated || !manualEditor) return;
+    if (!rawGenerated || !manualEditor) return;
+    const targetTime = toOriginalTime(manualEditor.time);
 
     const error = validateManualMatchAssignment(
-      generated.schedule,
-      manualEditor.time,
+      rawGenerated.schedule,
+      targetTime,
       manualEditor.court,
       payload.type,
       payload.teamA,
       payload.teamB,
-      generated.males
+      rawGenerated.males
     );
     if (error) {
       alert(error);
@@ -490,8 +539,8 @@ export function TournamentGenerator() {
       const teamB: [string, string] = [payload.teamB[0].trim(), payload.teamB[1].trim()];
       const hasPlayers = teamA.some(Boolean) || teamB.some(Boolean);
 
-      const schedule = generated.schedule.map((match) =>
-        match.time === manualEditor.time && match.court === manualEditor.court
+      const schedule = rawGenerated.schedule.map((match) =>
+        match.time === targetTime && match.court === manualEditor.court
           ? hasPlayers
             ? {
                 time: match.time,
@@ -503,7 +552,7 @@ export function TournamentGenerator() {
             : { time: match.time, court: match.court, pending: true }
           : match
       );
-      const next = rebuildManualGenerated(generated, schedule, input);
+      const next = rebuildManualGenerated(rawGenerated, schedule, input);
       setGenerated(next);
       setManualEditor(null);
       if (eventId) {
@@ -511,6 +560,7 @@ export function TournamentGenerator() {
           mode: "manual",
           manualLayout: input.manualLayout,
           schedule,
+          slotOrder,
         });
       }
       trackEvent("수동배정 저장");
@@ -520,24 +570,26 @@ export function TournamentGenerator() {
   };
 
   const handleManualClear = async () => {
-    if (!generated || !manualEditor) return;
+    if (!rawGenerated || !manualEditor) return;
+    const targetTime = toOriginalTime(manualEditor.time);
 
     setManualSaving(true);
     try {
-      const schedule = generated.schedule.map((match) =>
-        match.time === manualEditor.time && match.court === manualEditor.court
+      const schedule = rawGenerated.schedule.map((match) =>
+        match.time === targetTime && match.court === manualEditor.court
           ? { time: match.time, court: match.court, pending: true }
           : match
       );
-      const next = rebuildManualGenerated(generated, schedule, input);
+      const next = rebuildManualGenerated(rawGenerated, schedule, input);
       setGenerated(next);
       setManualEditor(null);
-      await clearScore(manualEditor.time, manualEditor.court);
+      await clearScore(targetTime, manualEditor.court);
       if (eventId) {
         await saveEventSchedule(eventId, {
           mode: "manual",
           manualLayout: input.manualLayout,
           schedule,
+          slotOrder,
         });
       }
     } finally {
@@ -735,6 +787,81 @@ export function TournamentGenerator() {
     trackEvent("점수입력", { time: target.time, court: target.court });
     setScoreEditor(target);
   };
+
+  const slotDraggingRef = useRef(false);
+  const sharedSlotOrder = useSharedSlotOrder({
+    eventId,
+    active: !!rawGenerated,
+    paused: !!scoreEditor || !!manualEditor,
+    onRemoteOrder: (order) => {
+      if (slotDraggingRef.current) return;
+      const slotCount = rawGenerated?.slots.length ?? 0;
+      setSlotOrder((prev) =>
+        formatSlotOrder(resolveSlotOrder(prev, slotCount)) ===
+        formatSlotOrder(resolveSlotOrder(order, slotCount))
+          ? prev
+          : order
+      );
+    },
+  });
+
+  /** 바뀐 순서를 이벤트에 저장해 링크를 가진 모든 사람에게 반영 */
+  const persistSlotOrder = async (order: SlotOrder | null) => {
+    if (!eventId || !rawGenerated) return;
+    try {
+      if (rawGenerated.mode === "manual") {
+        // 다른 사람이 배정한 내용을 덮어쓰지 않도록 최신 대진에 순서만 반영
+        const latest = await fetchEventSchedule(eventId).catch(() => null);
+        await sharedSlotOrder.save({
+          mode: "manual",
+          manualLayout: input.manualLayout,
+          schedule: latest?.mode === "manual" ? latest.schedule : rawGenerated.schedule,
+          slotOrder: order,
+        });
+      } else {
+        await sharedSlotOrder.save({ mode: "auto", slotOrder: order });
+      }
+    } catch {
+      alert("시간대 순서를 저장하지 못했습니다. 다른 사람에게는 반영되지 않을 수 있습니다.");
+    }
+  };
+
+  const handleMoveSlot = (fromTime: string, toTime: string) => {
+    if (!generated) return;
+    const from = generated.slots.indexOf(fromTime);
+    const to = generated.slots.indexOf(toTime);
+    if (from < 0 || to < 0 || from === to) return;
+    const next = moveSlot(resolveSlotOrder(slotOrder, generated.slots.length), from, to);
+    setSlotOrder(next);
+    setScoreEditor(null);
+    setManualEditor(null);
+    void persistSlotOrder(next);
+    trackEvent("시간대 이동", { from: fromTime, to: toTime });
+  };
+
+  const handleResetSlotOrder = () => {
+    setSlotOrder(null);
+    void persistSlotOrder(null);
+    trackEvent("시간대 순서 초기화");
+  };
+
+  const slotDrag = useSlotDrag({
+    times: generated?.slots ?? [],
+    enabled: !!generated && !isExporting && !isPrintExporting,
+    onMove: handleMoveSlot,
+  });
+  slotDraggingRef.current = slotDrag.draggingTime !== null;
+  const slotOrderChanged = !isIdentitySlotOrder(slotOrder);
+  const slotDropClass = (time: string) => {
+    const position: SlotDropPosition | null = slotDrag.dropPosition(time);
+    return position ? `slot-drop-${position}` : "";
+  };
+  const slotTimeHandleProps = (time: string) => ({
+    onMouseDown: (e: ReactMouseEvent) => slotDrag.onMouseDown(time, e),
+    onTouchStart: (e: ReactTouchEvent) => slotDrag.onTouchStart(time, e),
+    onContextMenu: (e: ReactMouseEvent) => e.preventDefault(),
+    title: "끌어서 시간대 순서 바꾸기",
+  });
 
   const highlightPlayers = useMemo(
     () => generated?.playerStats.map((s) => s.player) ?? [],
@@ -1177,7 +1304,21 @@ export function TournamentGenerator() {
               </div>
             )}
 
-            <div className="hidden overflow-x-auto md:block">
+            <div className="export-exclude mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="m-0 text-xs text-[var(--muted)]">
+                <span className="hidden md:inline">시간을 끌어서 시간대 순서를 바꿀 수 있어요.</span>
+                <span className="md:hidden">시간대를 꾹 눌러 끌면 순서를 바꿀 수 있어요.</span>
+              </p>
+              {slotOrderChanged && (
+                <button type="button" className="btn btn-compact shrink-0" onClick={handleResetSlotOrder}>
+                  순서 초기화
+                </button>
+              )}
+            </div>
+
+            <div
+              className={`hidden overflow-x-auto md:block ${slotDrag.draggingTime ? "slot-dragging-active" : ""}`.trim()}
+            >
               <table className="w-full border-collapse">
                 <thead>
                   <tr className="border-b border-[var(--line)]">
@@ -1200,13 +1341,34 @@ export function TournamentGenerator() {
                       highlightActive &&
                       isRestSlotForPlayer(list, highlightedPlayer, visibleCourts);
 
+                    const dropClass = slotDropClass(time);
+                    const rowClass = slotDrag.draggingTime === time ? "opacity-45" : "";
+                    const timeLabel = (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span aria-hidden className="slot-drag-handle__grip export-exclude">
+                          ⋮⋮
+                        </span>
+                        {time}
+                      </span>
+                    );
+
                     if (isRest) {
                       return (
-                        <tr key={time} className="border-b border-[var(--line)] bg-[#f8fafc]">
-                          <th className="schedule-desktop-time p-2 text-left text-sm font-semibold text-[var(--muted)]">
-                            {time}
+                        <tr
+                          key={time}
+                          data-slot-time={time}
+                          className={`border-b border-[var(--line)] bg-[#f8fafc] ${rowClass}`.trim()}
+                        >
+                          <th
+                            className={`schedule-desktop-time slot-drag-handle p-2 text-left text-sm font-semibold text-[var(--muted)] ${dropClass}`.trim()}
+                            {...slotTimeHandleProps(time)}
+                          >
+                            {timeLabel}
                           </th>
-                          <td colSpan={visibleCourts.length} className="schedule-desktop-cell p-2 align-middle">
+                          <td
+                            colSpan={visibleCourts.length}
+                            className={`schedule-desktop-cell p-2 align-middle ${dropClass}`.trim()}
+                          >
                             <RestTimeView />
                           </td>
                         </tr>
@@ -1214,12 +1376,24 @@ export function TournamentGenerator() {
                     }
 
                     return (
-                      <tr key={time} className="border-b border-[var(--line)]">
-                        <th className="schedule-desktop-time p-2 text-left text-sm font-semibold">{time}</th>
+                      <tr
+                        key={time}
+                        data-slot-time={time}
+                        className={`border-b border-[var(--line)] ${rowClass}`.trim()}
+                      >
+                        <th
+                          className={`schedule-desktop-time slot-drag-handle p-2 text-left text-sm font-semibold ${dropClass}`.trim()}
+                          {...slotTimeHandleProps(time)}
+                        >
+                          {timeLabel}
+                        </th>
                         {visibleCourts.map((court) => {
                           const match = list.find((x) => x.court === court);
                           return (
-                            <td key={court} className="schedule-desktop-cell p-2 align-middle">
+                            <td
+                              key={court}
+                              className={`schedule-desktop-cell p-2 align-middle ${dropClass}`.trim()}
+                            >
                               <ScheduleSlotCell
                                 className="p-1"
                                 time={time}
@@ -1253,6 +1427,10 @@ export function TournamentGenerator() {
                 manualMode={isManualMode}
                 onEditScore={handleEditScore}
                 onEditManual={handleEditManual}
+                draggingTime={slotDrag.draggingTime}
+                dropClassFor={slotDropClass}
+                onSlotTouchStart={slotDrag.onTouchStart}
+                onSlotMouseDown={slotDrag.onMouseDown}
               />
             </div>
           </section>
@@ -1453,11 +1631,11 @@ export function TournamentGenerator() {
         onClose={() => setScoreEditor(null)}
         onSave={async (a, b, df) => {
           if (!scoreEditor) return;
-          await saveScore(scoreEditor.time, scoreEditor.court, a, b, df);
+          await saveScore(toOriginalTime(scoreEditor.time), scoreEditor.court, a, b, df);
         }}
         onClear={async () => {
           if (!scoreEditor) return;
-          await clearScore(scoreEditor.time, scoreEditor.court);
+          await clearScore(toOriginalTime(scoreEditor.time), scoreEditor.court);
         }}
       />
 
