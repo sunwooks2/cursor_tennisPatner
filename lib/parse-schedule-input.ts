@@ -1,4 +1,5 @@
 import { typesNeedFemale, typesNeedMale } from "./match-type-gender";
+import { normalizeMxdLimit } from "./schedule-common";
 import type { MatchType, ScheduleInput, ScheduleMode, TeamRoster } from "./types";
 
 export const DEFAULT_TEAM_A: TeamRoster = {
@@ -34,6 +35,8 @@ export const DEFAULT_INPUT: ScheduleInput = {
   endTime: "13:30",
   matchMinutes: 30,
   types: ["WD"],
+  mxdMin: null,
+  mxdMax: null,
 };
 
 export function resizeNames(names: string[], count: number): string[] {
@@ -123,6 +126,8 @@ export function parseInputFromSearchParams(params: URLSearchParams): {
   if (e) input.endTime = e;
   if (d) input.matchMinutes = Number(d);
   if (t) input.types = t.split(",").filter(Boolean) as MatchType[];
+  input.mxdMin = normalizeMxdLimit(params.get("mxn"));
+  input.mxdMax = normalizeMxdLimit(params.get("mx"));
 
   if (input.mode === "team") {
     input.teamA = parseTeamRoster("ta", params, "");

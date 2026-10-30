@@ -28,6 +28,10 @@ export interface ScheduleInput {
   endTime: string;
   matchMinutes: number;
   types: MatchType[];
+  /** 남복·여복·혼복 전부 선택 시 인당 최소 혼복 수. null이면 제한 없음 */
+  mxdMin: number | null;
+  /** 남복·여복·혼복 전부 선택 시 인당 최대 혼복 수. null이면 제한 없음 */
+  mxdMax: number | null;
 }
 
 export interface TeamScheduleInfo {

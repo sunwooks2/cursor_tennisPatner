@@ -106,8 +106,8 @@ export const SCHEDULE_CANDIDATE_ATTEMPTS = 60;
 /** 코트별 유형 고정 선호(페어×5, 유형균형×4보다 낮음) */
 export const COURT_TYPE_PENALTY_WEIGHT = 3;
 
-/** 남복·여복·혼복 전부 선택 시 인당 혼복 = 예상 경기수의 절반 + 1 */
-export const MXD_PER_PLAYER_EXTRA = 1;
+/** 남복·여복·혼복 전부 선택 시 인당 동성복식 = 예상 경기수의 절반 + 1 (나머지가 혼복) */
+export const GENDER_PER_PLAYER_EXTRA = 1;
 
 /** 인당 혼복 횟수 균등 패널티 가중치 */
 export const MXD_EQUALITY_PENALTY_WEIGHT = 25000;
@@ -119,50 +119,131 @@ export function hasAllMatchTypes(types: readonly MatchType[]): boolean {
   return types.includes("MD") && types.includes("WD") && types.includes("MXD");
 }
 
+export function normalizeMxdLimit(value: unknown): number | null {
+  const num = Number(value);
+  if (value === null || value === undefined || value === "" || !Number.isFinite(num)) return null;
+  return Math.max(0, Math.round(num));
+}
+
+/** 인당 혼복 수 최소/최대. null = 제한 없음 */
+export interface MxdLimits {
+  min: number | null;
+  max: number | null;
+}
+
+export const NO_MXD_LIMITS: MxdLimits = { min: null, max: null };
+
+/** 세 유형 전부 선택됐을 때만 인당 최소/최대 혼복 수 적용 */
+export function effectiveMxdLimits(
+  types: readonly MatchType[],
+  mxdMin: number | null | undefined,
+  mxdMax: number | null | undefined
+): MxdLimits {
+  if (!hasAllMatchTypes(types)) return NO_MXD_LIMITS;
+  const min = mxdMin ?? null;
+  const max = mxdMax ?? null;
+  // 최소가 최대보다 크면 최대에 맞춤
+  return { min: min !== null && max !== null ? Math.min(min, max) : min, max };
+}
+
 /**
- * 인당 총 경기 수를 맞춘 채, 인당 혼복을 목표(절반+1)에 가장 가깝게.
+ * 인당 총 경기 수를 맞춘 채, 인당 혼복을 목표에 가장 가깝게.
+ * 목표: 동성복식이 절반+1(혼복은 그 나머지). 인당 최소/최대 혼복 수가 있으면 그 범위 안으로.
  * 남6·여6·24경기면 혼복 5는 남복/여복 슬롯이 4로 안 나누어져 불가능 → 혼복 6.
+ * 남녀 인원이 다르면 인원이 적은 성별 기준으로 맞춤 (많은 성별은 성별 안에서 ±1).
+ * 최소/최대 때문에 목표가 바뀌면 인당 총 경기 수 ±1을 허용하고 그 수에 최대한 가깝게.
  */
 export function targetEqualMxdMatches(
   maleCount: number,
   femaleCount: number,
-  totalMatches: number
+  totalMatches: number,
+  limits: MxdLimits = NO_MXD_LIMITS
 ): number {
   if (totalMatches <= 0 || maleCount <= 0 || femaleCount <= 0) return 0;
 
   const playerCount = maleCount + femaleCount;
   const expectedPlay = (totalMatches * 4) / playerCount;
-  const desiredPerPlayer = Math.floor(expectedPlay / 2) + MXD_PER_PLAYER_EXTRA;
+  const autoPerPlayer = expectedPlay - (Math.floor(expectedPlay / 2) + GENDER_PER_PLAYER_EXTRA);
+  const { min: mxdMin, max: mxdMax } = limits;
+  let desiredPerPlayer = autoPerPlayer;
+  if (mxdMax !== null && desiredPerPlayer > mxdMax) desiredPerPlayer = mxdMax;
+  if (mxdMin !== null && desiredPerPlayer < mxdMin) desiredPerPlayer = mxdMin;
+  const limited = desiredPerPlayer !== autoPerPlayer;
+  const majorityCount = Math.max(maleCount, femaleCount);
   const playIsInteger = Number.isInteger(expectedPlay);
+  const minorityCount = Math.min(maleCount, femaleCount);
 
-  let bestX = 0;
-  let bestDist = Number.POSITIVE_INFINITY;
-
-  for (let mxdMatches = 0; mxdMatches <= totalMatches; mxdMatches += 1) {
-    const maleMxdSlots = mxdMatches * 2;
-    const femaleMxdSlots = mxdMatches * 2;
-    if (maleMxdSlots % maleCount !== 0 || femaleMxdSlots % femaleCount !== 0) continue;
-
-    const mxdPerMale = maleMxdSlots / maleCount;
-    const mxdPerFemale = femaleMxdSlots / femaleCount;
-    if (mxdPerMale !== mxdPerFemale) continue;
-
-    if (playIsInteger) {
-      const restMale = maleCount * expectedPlay - maleMxdSlots;
-      const restFemale = femaleCount * expectedPlay - femaleMxdSlots;
-      if (restMale < 0 || restFemale < 0) continue;
-      if (restMale % 4 !== 0 || restFemale % 4 !== 0) continue;
-      if (restMale / 4 + restFemale / 4 !== totalMatches - mxdMatches) continue;
-    }
-
-    const dist = Math.abs(mxdPerMale - desiredPerPlayer);
-    if (dist < bestDist || (dist === bestDist && mxdMatches > bestX)) {
-      bestDist = dist;
-      bestX = mxdMatches;
-    }
+  /** 인당 총 경기 수가 모두 같게 나뉘는지 (예상 경기 수가 정수일 때) */
+  function fitsEqualPlay(mxdSlots: number): boolean {
+    const restMale = maleCount * expectedPlay - mxdSlots;
+    const restFemale = femaleCount * expectedPlay - mxdSlots;
+    return restMale >= 0 && restFemale >= 0 && restMale % 4 === 0 && restFemale % 4 === 0;
   }
 
-  return bestX;
+  /** 남복/여복을 적절히 나눴을 때 인당 총 경기 수 차이를 1 이내로 만들 수 있는지 */
+  function fitsNearEqualPlay(mxdMatches: number): boolean {
+    const rest = totalMatches - mxdMatches;
+    for (let md = 0; md <= rest; md += 1) {
+      const maleSlots = mxdMatches * 2 + md * 4;
+      const femaleSlots = mxdMatches * 2 + (rest - md) * 4;
+      const lo = Math.min(Math.floor(maleSlots / maleCount), Math.floor(femaleSlots / femaleCount));
+      const hi = Math.max(Math.ceil(maleSlots / maleCount), Math.ceil(femaleSlots / femaleCount));
+      if (hi - lo <= 1) return true;
+    }
+    return false;
+  }
+
+  function search(
+    fit: "equal" | "strict" | "near" | "any",
+    limitLevel: "all" | "minority" | "none" = "all"
+  ): number | null {
+    let bestX: number | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+
+    for (let mxdMatches = 0; mxdMatches <= totalMatches; mxdMatches += 1) {
+      const mxdSlots = mxdMatches * 2;
+      if (mxdSlots % minorityCount !== 0) continue;
+      if (mxdSlots > minorityCount * expectedPlay) continue;
+      if (limitLevel !== "none") {
+        if (mxdMax !== null && mxdSlots / minorityCount > mxdMax) continue;
+        if (mxdMin !== null && mxdSlots / minorityCount < mxdMin) continue;
+        // 인원이 많은 성별도 모두 최소 횟수를 채울 수 있어야 함
+        if (limitLevel === "all" && mxdMin !== null && mxdSlots < mxdMin * majorityCount) continue;
+      }
+
+      if (fit === "equal" && playIsInteger && !fitsEqualPlay(mxdSlots)) continue;
+      // strict: 정수면 모두 같게, 아니면 차이 1 이내
+      if (fit === "strict" && (playIsInteger ? !fitsEqualPlay(mxdSlots) : !fitsNearEqualPlay(mxdMatches))) {
+        continue;
+      }
+      if (fit === "near" && !fitsNearEqualPlay(mxdMatches)) continue;
+
+      const dist = Math.abs(mxdSlots / minorityCount - desiredPerPlayer);
+      if (dist < bestDist || (dist === bestDist && bestX !== null && mxdMatches > bestX)) {
+        bestDist = dist;
+        bestX = mxdMatches;
+      }
+    }
+    return bestX;
+  }
+
+  if (limited) {
+    // 인당 총 경기 수를 비슷하게 맞추는 게 최소/최대 혼복보다 우선.
+    // 범위 안에서 안 되면 인원 많은 성별의 최소를 양보하고, 그래도 안 되면 설정값에 가장 가까운 값
+    return (
+      search("strict") ??
+      search("near") ??
+      search("strict", "minority") ??
+      search("near", "minority") ??
+      search("strict", "none") ??
+      search("near", "none") ??
+      search("any") ??
+      search("any", "minority") ??
+      search("any", "none") ??
+      0
+    );
+  }
+  return search("equal") ?? search("any") ?? 0;
 }
 
 /** 여유 코트 시간이 있을 때 인당 상한: 혼복 3 + 동성복식 4 */
@@ -180,31 +261,67 @@ export function shouldCapPlayWithRest(
   if (!hasAllMatchTypes(types) || maleCount <= 0 || femaleCount <= 0 || totalMatches <= 0) {
     return false;
   }
-  const quotas = targetTypeQuotas(maleCount, femaleCount, totalMatches);
+  const quotas = buildTypeQuotas(
+    maleCount,
+    femaleCount,
+    totalMatches,
+    MXD_CAP_PER_PLAYER,
+    MXD_CAP_PER_PLAYER + GENDER_CAP_PER_PLAYER
+  );
   return quotaTotal(quotas) < totalMatches;
 }
 
 /**
  * 인당 혼복 3·동성복식 4를 채울 경기 수.
  * 남6·여6이면 혼복 9 + 남복 6 + 여복 6 = 21경기.
+ * 인당 혼복 수를 최소/최대 범위로 맞추고 나머지를 동성복식으로 채움 (예: 최대 1 → 혼복 1·동성 6).
  */
 export function targetTypeQuotas(
   maleCount: number,
   femaleCount: number,
-  totalMatches: number
+  totalMatches: number,
+  limits: MxdLimits = NO_MXD_LIMITS
 ): TypeQuotaRecord {
+  const perPlayerCap = MXD_CAP_PER_PLAYER + GENDER_CAP_PER_PLAYER;
+  let mxdCap = MXD_CAP_PER_PLAYER;
+  if (limits.max !== null) mxdCap = Math.min(mxdCap, limits.max);
+  if (limits.min !== null) mxdCap = Math.min(perPlayerCap, Math.max(mxdCap, limits.min));
+
+  // 인당 총 경기 수를 비슷하게 맞추는 게 우선: 안 맞으면 인당 경기 수를 줄이고, 그래도 안 되면 혼복 수를 양보
+  const candidates: [number, number][] = [];
+  for (let cap = perPlayerCap; cap >= Math.max(1, mxdCap); cap -= 1) candidates.push([mxdCap, cap]);
+  for (let delta = 1; delta <= perPlayerCap; delta += 1) {
+    for (const cap of [mxdCap - delta, mxdCap + delta]) {
+      if (cap >= 0 && cap <= perPlayerCap) candidates.push([cap, perPlayerCap]);
+    }
+  }
+  for (const [mxdPerPlayer, playCap] of candidates) {
+    const quotas = buildTypeQuotas(maleCount, femaleCount, totalMatches, mxdPerPlayer, playCap);
+    if (quotaPlaySpread(maleCount, femaleCount, quotas) <= 1) return quotas;
+  }
+  return buildTypeQuotas(maleCount, femaleCount, totalMatches, mxdCap, perPlayerCap);
+}
+
+function buildTypeQuotas(
+  maleCount: number,
+  femaleCount: number,
+  totalMatches: number,
+  mxdCap: number,
+  perPlayerCap: number
+): TypeQuotaRecord {
+  const genderCap = perPlayerCap - mxdCap;
   const mxd = Math.min(
     totalMatches,
-    Math.floor((MXD_CAP_PER_PLAYER * maleCount) / 2),
-    Math.floor((MXD_CAP_PER_PLAYER * femaleCount) / 2)
+    Math.floor((mxdCap * maleCount) / 2),
+    Math.floor((mxdCap * femaleCount) / 2)
   );
   const maxFilled = Math.min(
     totalMatches,
-    Math.floor(((maleCount + femaleCount) * (MXD_CAP_PER_PLAYER + GENDER_CAP_PER_PLAYER)) / 4)
+    Math.floor(((maleCount + femaleCount) * perPlayerCap) / 4)
   );
   const rest = Math.max(0, maxFilled - mxd);
-  let md = Math.min(rest, Math.floor((maleCount * GENDER_CAP_PER_PLAYER) / 4));
-  let wd = Math.min(rest - md, Math.floor((femaleCount * GENDER_CAP_PER_PLAYER) / 4));
+  let md = Math.min(rest, Math.floor((maleCount * genderCap) / 4));
+  let wd = Math.min(rest - md, Math.floor((femaleCount * genderCap) / 4));
   let leftover = rest - md - wd;
   while (leftover > 0) {
     if (md <= wd) md += 1;
@@ -214,24 +331,52 @@ export function targetTypeQuotas(
   return { MD: md, WD: wd, MXD: mxd };
 }
 
+/** 유형별 경기 수로 나올 수 있는 최소 인당 총 경기 수 차이 */
+function quotaPlaySpread(maleCount: number, femaleCount: number, quotas: TypeQuotaRecord): number {
+  const maleSlots = quotas.MXD * 2 + quotas.MD * 4;
+  const femaleSlots = quotas.MXD * 2 + quotas.WD * 4;
+  const lo = Math.min(Math.floor(maleSlots / maleCount), Math.floor(femaleSlots / femaleCount));
+  const hi = Math.max(Math.ceil(maleSlots / maleCount), Math.ceil(femaleSlots / femaleCount));
+  return hi - lo;
+}
+
+/**
+ * 실제 배정 시 인당 혼복 상한. 경기 수를 맞추느라 목표 혼복이 최대를 넘으면 상한도 그만큼 풀어줌.
+ */
+export function effectiveMxdHardMax(
+  maleCount: number,
+  femaleCount: number,
+  mxdMatches: number,
+  mxdMax: number | null
+): number | null {
+  if (mxdMax === null) return null;
+  const minorityCount = Math.min(maleCount, femaleCount);
+  if (minorityCount <= 0) return mxdMax;
+  return Math.max(mxdMax, Math.ceil((mxdMatches * 2) / minorityCount));
+}
+
 export function quotaTotal(quotas: TypeQuotaRecord): number {
   return quotas.MD + quotas.WD + quotas.MXD;
 }
 
 /**
  * 코트별 선호 유형 배정.
- * - 남복·여복·혼복 전부: 코트의 절반 이상을 혼복으로
+ * - 남복·여복·혼복 전부: 코트의 절반 이상을 동성복식으로 (mxdShare가 있으면 혼복 경기 비중대로)
  * - 그 외 코트 수 >= 유형 수: 유형 순서대로 1코트씩, 남는 코트는 마지막 유형
  * - 코트 수 < 유형 수: 앞 코트부터 유형 순서대로 1:1
  */
 export function buildCourtPreferredTypes(
   courtCount: number,
-  types: readonly MatchType[]
+  types: readonly MatchType[],
+  mxdShare: number | null = null
 ): MatchType[] {
   if (courtCount <= 0 || types.length === 0) return [];
 
   if (hasAllMatchTypes(types) && courtCount >= 2) {
-    const mxdCourts = Math.max(Math.ceil(courtCount / 2), courtCount - 2);
+    const mxdCourts =
+      mxdShare === null
+        ? Math.min(Math.floor(courtCount / 2), 2)
+        : Math.round(courtCount * mxdShare);
     const rest = courtCount - mxdCourts;
     const mdCourts = Math.ceil(rest / 2);
     const wdCourts = rest - mdCourts;
@@ -352,7 +497,7 @@ function typesForPlayer(player: string, males: readonly string[], activeTypes: r
 
 /**
  * 선수별 유형 편중 패널티.
- * - 남복·여복·혼복 전부: 혼복이 동성복식보다 적지 않게 (혼복이 더 많은 것은 허용)
+ * - 남복·여복·혼복 전부(자동): 혼복이 동성복식보다 많지 않게 (동성복식이 더 많은 것은 허용)
  * - 그 외: 편중 악화(delta)를 강하게 징벌, 3:1 이상(newSpread >= 2) 추가 징벌
  */
 export function computeTypeBalancePenalty(
@@ -377,8 +522,8 @@ export function computeTypeBalancePenalty(
       const genderType: MatchType = isMale ? "MD" : "WD";
       const genderCount = projected[genderType];
       const mxdCount = projected.MXD;
-      if (genderCount > mxdCount) {
-        penalty += (genderCount - mxdCount) * 6;
+      if (mxdCount > genderCount) {
+        penalty += (mxdCount - genderCount) * 6;
       }
       continue;
     }
@@ -417,40 +562,72 @@ export function computeMxdEqualityPenalty(
   return mxdSpread(males, countOf) + mxdSpread(females, countOf);
 }
 
-/** 목표 혼복 경기 수에 못 미치면 남복/여복을 징벌 */
+/**
+ * 혼복 경기 수를 정한 뒤 남은 경기를 남복/여복으로 나눔.
+ * 남녀 인원이 달라도 남자 인당·여자 인당 경기 수가 가장 비슷해지도록.
+ */
+export function targetTypeCounts(
+  maleCount: number,
+  femaleCount: number,
+  totalMatches: number,
+  mxdMatches: number
+): TypeQuotaRecord {
+  const rest = Math.max(0, totalMatches - mxdMatches);
+  if (maleCount <= 0 || femaleCount <= 0) return { MD: 0, WD: 0, MXD: mxdMatches };
+
+  let bestMd = Math.ceil(rest / 2);
+  let bestGap = Number.POSITIVE_INFINITY;
+  for (let md = 0; md <= rest; md += 1) {
+    const malePlay = (mxdMatches * 2 + md * 4) / maleCount;
+    const femalePlay = (mxdMatches * 2 + (rest - md) * 4) / femaleCount;
+    const gap = Math.abs(malePlay - femalePlay);
+    if (gap < bestGap) {
+      bestGap = gap;
+      bestMd = md;
+    }
+  }
+  return { MD: bestMd, WD: rest - bestMd, MXD: mxdMatches };
+}
+
+/** 목표 혼복 수에 못 미치면 남복/여복을, 유형별 목표 경기 수를 넘기면 그 유형을 징벌 */
 export function computeMxdSharePenalty(
   matchType: MatchType,
   typeCountByPlayer: ReadonlyMap<string, TypeCountRecord>,
   activeTypes: readonly MatchType[],
-  mxdMatchTarget: number
+  typeTargets: TypeQuotaRecord
 ): number {
-  if (!hasAllMatchTypes(activeTypes) || mxdMatchTarget <= 0) return 0;
+  if (!hasAllMatchTypes(activeTypes) || typeTargets.MXD <= 0) return 0;
 
-  let mxdPlayerMatches = 0;
+  const committed = emptyTypeCounts();
   for (const counts of typeCountByPlayer.values()) {
-    mxdPlayerMatches += counts.MXD;
+    committed.MD += counts.MD;
+    committed.WD += counts.WD;
+    committed.MXD += counts.MXD;
   }
-  const currentMxd = mxdPlayerMatches / 4;
+  const current = matchType === "MXD" ? committed.MXD / 4 : committed[matchType] / 4;
 
-  if (matchType === "MXD" && currentMxd >= mxdMatchTarget) {
-    return MXD_SHARE_MISS_PENALTY;
-  }
-  if (matchType !== "MXD" && currentMxd < mxdMatchTarget) {
+  if (current >= typeTargets[matchType]) return MXD_SHARE_MISS_PENALTY;
+  if (matchType !== "MXD" && committed.MXD / 4 < typeTargets.MXD) {
     return MXD_SHARE_MISS_PENALTY;
   }
   return 0;
 }
 
-/** 혼복은 혼복 횟수가 적은 선수부터 뽑도록 정렬 */
+/** 혼복은 혼복 횟수가 적은 선수부터 뽑도록 정렬하고, 인당 최대 혼복 수에 도달한 선수는 제외 */
 export function orderPlayersForType(
   pool: string[],
   matchType: MatchType,
   typeCountByPlayer: ReadonlyMap<string, TypeCountRecord>,
-  rand: RandFn
+  rand: RandFn,
+  mxdMax: number | null = null
 ): string[] {
   const shuffled = shuffledCopy(pool, rand);
   if (matchType !== "MXD") return shuffled;
-  return shuffled.sort(
+  const eligible =
+    mxdMax === null
+      ? shuffled
+      : shuffled.filter((p) => (typeCountByPlayer.get(p)?.MXD ?? 0) < mxdMax);
+  return eligible.sort(
     (a, b) => (typeCountByPlayer.get(a)?.MXD ?? 0) - (typeCountByPlayer.get(b)?.MXD ?? 0)
   );
 }

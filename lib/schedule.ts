@@ -6,6 +6,8 @@ import {
   computeMxdSharePenalty,
   computeTypeBalancePenalty,
   createSlotBusy,
+  effectiveMxdHardMax,
+  effectiveMxdLimits,
   COURT_TYPE_PENALTY_WEIGHT,
   emptyTypeCounts,
   excludeBusyPlayers,
@@ -23,14 +25,17 @@ import {
   shouldPinCourtTypes,
   shouldCapPlayWithRest,
   targetEqualMxdMatches,
+  targetTypeCounts,
   targetTypeQuotas,
   quotaTotal,
   toMinute,
   MXD_EQUALITY_PENALTY_WEIGHT,
   TYPE_BALANCE_PENALTY_WEIGHT,
+  type MxdLimits,
   type RandFn,
   type TypeCountRecord,
 } from "./schedule-common";
+import { rebalanceGeneratedSchedule } from "./schedule-rebalance";
 import { typesNeedFemale, typesNeedMale } from "./match-type-gender";
 import { generateManualSchedule, validateManualInput } from "./schedule-manual";
 import { generateTeamSchedule, validateTeamInput } from "./schedule-team";
@@ -68,7 +73,8 @@ function makeMatch(
   rand: RandFn,
   slotBusy: ReadonlySet<string>,
   activeTypes: readonly MatchType[],
-  mxdMatchTarget: number,
+  typeTargets: TypeCountRecord,
+  mxdMax: number | null,
   preferredCourtType?: MatchType
 ): MatchCandidate | null {
   const needed =
@@ -77,13 +83,15 @@ function makeMatch(
     excludeBusyPlayers(males, slotBusy),
     type,
     state.typeCountByPlayer,
-    rand
+    rand,
+    mxdMax
   );
   const femalePool = orderPlayersForType(
     excludeBusyPlayers(females, slotBusy),
     type,
     state.typeCountByPlayer,
-    rand
+    rand,
+    mxdMax
   );
   const selectedM: string[] = [];
   const selectedF: string[] = [];
@@ -143,7 +151,7 @@ function makeMatch(
     type,
     state.typeCountByPlayer,
     activeTypes,
-    mxdMatchTarget
+    typeTargets
   );
   const courtTypePenalty = computeCourtTypePenalty(type, preferredCourtType);
 
@@ -227,18 +235,36 @@ export function generateFreeSchedule(input: ScheduleInput, seed: number): Genera
 
   const schedule: ScheduleMatch[] = [];
   const enforceSlotUnique = input.courtCount >= 2;
-  const pinCourtTypes = shouldPinCourtTypes(input.courtCount, input.types.length);
-  const courtPreferredTypes = pinCourtTypes
-    ? buildCourtPreferredTypes(input.courtCount, input.types)
-    : [];
+  const mxdLimits = effectiveMxdLimits(input.types, input.mxdMin, input.mxdMax);
   const capQuotas = shouldCapPlayWithRest(males.length, females.length, totalMatches, input.types)
-    ? targetTypeQuotas(males.length, females.length, totalMatches)
+    ? targetTypeQuotas(males.length, females.length, totalMatches, mxdLimits)
     : null;
-  const mxdMatchTarget = capQuotas
-    ? capQuotas.MXD
-    : targetEqualMxdMatches(males.length, females.length, totalMatches);
+  const typeTargets =
+    capQuotas ??
+    targetTypeCounts(
+      males.length,
+      females.length,
+      totalMatches,
+      targetEqualMxdMatches(males.length, females.length, totalMatches, mxdLimits)
+    );
+  const mxdHardMax = effectiveMxdHardMax(
+    males.length,
+    females.length,
+    typeTargets.MXD,
+    mxdLimits.max
+  );
   const committedTypes = emptyTypeCounts();
   const fillLimit = capQuotas ? quotaTotal(capQuotas) : totalMatches;
+  const pinCourtTypes = shouldPinCourtTypes(input.courtCount, input.types.length);
+  const courtPreferredTypes = pinCourtTypes
+    ? buildCourtPreferredTypes(
+        input.courtCount,
+        input.types,
+        (mxdLimits.min !== null || mxdLimits.max !== null) && fillLimit > 0
+          ? typeTargets.MXD / fillLimit
+          : null
+      )
+    : [];
 
   for (const time of slots) {
     const slotBusy = enforceSlotUnique ? createSlotBusy() : null;
@@ -265,7 +291,8 @@ export function generateFreeSchedule(input: ScheduleInput, seed: number): Genera
             rand,
             slotBusyForMatch,
             input.types,
-            mxdMatchTarget,
+            typeTargets,
+            mxdHardMax,
             preferredCourtType
           );
           if (match && isMatchSlotAvailable(match.players, slotBusyForMatch)) {
@@ -341,10 +368,68 @@ export function generateFreeSchedule(input: ScheduleInput, seed: number): Genera
   };
 }
 
+/**
+ * 인당 경기 수 차이가 2 이상이거나 혼복 최소/최대를 벗어나면 파생 시드로 다시 생성하고,
+ * 그래도 남으면 선수 교체 보정까지 적용해 가장 나은 대진을 고름.
+ * 우선순위: 인당 경기 수 차이 → 배정 실패 → 혼복 범위 위반
+ */
+const RAW_RETRY_ATTEMPTS = 16;
+const REPAIR_RETRY_ATTEMPTS = 12;
+const FAIRNESS_RETRY_SEED_STEP = 7919;
+
+type Unfairness = [spread: number, failed: number, mxdViolations: number];
+
+function scheduleUnfairness(result: GeneratedSchedule, limits: MxdLimits): Unfairness {
+  const spread = result.playStat.maxPlay - result.playStat.minPlay;
+  const failed = result.schedule.filter((m) => m.empty && !m.rest).length;
+  let violations = 0;
+  for (const stat of result.playerStats) {
+    const mxd = stat.typeCounts.MXD;
+    if (limits.max !== null && mxd > limits.max) violations += mxd - limits.max;
+    if (limits.min !== null && mxd < limits.min) violations += limits.min - mxd;
+  }
+  return [spread, failed, violations];
+}
+
+function isFairer(a: Unfairness, b: Unfairness): boolean {
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return a[i] < b[i];
+  }
+  return false;
+}
+
+function needsRetry(score: Unfairness): boolean {
+  return score[0] >= 2 || score[2] > 0;
+}
+
 export function generateSchedule(input: ScheduleInput, seed: number): GeneratedSchedule {
   if (input.mode === "manual") return generateManualSchedule(input);
-  if (input.mode === "team") return generateTeamSchedule(input, seed);
-  return generateFreeSchedule(input, seed);
+  const generate = input.mode === "team" ? generateTeamSchedule : generateFreeSchedule;
+  const limits = effectiveMxdLimits(input.types, input.mxdMin, input.mxdMax);
+
+  let best = generate(input, seed);
+  let bestScore = scheduleUnfairness(best, limits);
+  const consider = (candidate: GeneratedSchedule) => {
+    const score = scheduleUnfairness(candidate, limits);
+    if (isFairer(score, bestScore)) {
+      best = candidate;
+      bestScore = score;
+    }
+  };
+
+  // 1단계: 다른 시드로 다시 생성
+  for (let attempt = 1; attempt < RAW_RETRY_ATTEMPTS && needsRetry(bestScore); attempt += 1) {
+    consider(generate(input, seed + attempt * FAIRNESS_RETRY_SEED_STEP));
+  }
+  // 2단계: 선수 교체 보정 (경기 수를 맞추고 혼복 범위를 최대한 지킴)
+  for (let attempt = 0; attempt < REPAIR_RETRY_ATTEMPTS && needsRetry(bestScore); attempt += 1) {
+    const base =
+      attempt === 0
+        ? best
+        : generate(input, seed + (RAW_RETRY_ATTEMPTS + attempt) * FAIRNESS_RETRY_SEED_STEP);
+    consider(rebalanceGeneratedSchedule(base, input.types, limits));
+  }
+  return best;
 }
 
 export function validateInput(input: ScheduleInput): string | null {

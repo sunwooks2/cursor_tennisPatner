@@ -29,6 +29,14 @@ export function buildScheduleSearchParams(
     q.set("seed", String(seed));
   }
 
+  if (input.mxdMin != null) {
+    q.set("mxn", String(input.mxdMin));
+  }
+
+  if (input.mxdMax != null) {
+    q.set("mx", String(input.mxdMax));
+  }
+
   if (eventId) {
     q.set("eid", eventId);
   }

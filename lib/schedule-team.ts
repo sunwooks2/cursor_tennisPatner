@@ -5,6 +5,8 @@ import {
   computeMxdSharePenalty,
   computeTypeBalancePenalty,
   createSlotBusy,
+  effectiveMxdHardMax,
+  effectiveMxdLimits,
   COURT_TYPE_PENALTY_WEIGHT,
   emptyTypeCounts,
   excludeBusyPlayers,
@@ -22,6 +24,7 @@ import {
   shuffledCopy,
   shouldCapPlayWithRest,
   targetEqualMxdMatches,
+  targetTypeCounts,
   targetTypeQuotas,
   quotaTotal,
   MXD_EQUALITY_PENALTY_WEIGHT,
@@ -79,7 +82,8 @@ function makeTeamMatch(
   activeTypes: readonly MatchType[],
   allMales: readonly string[],
   allFemales: readonly string[],
-  mxdMatchTarget: number,
+  typeTargets: TypeCountRecord,
+  mxdMax: number | null,
   preferredCourtType?: MatchType
 ): MatchCandidate | null {
   let teamA: [string, string];
@@ -102,25 +106,29 @@ function makeTeamMatch(
       excludeBusyPlayers(teamAMales, slotBusy),
       type,
       state.typeCountByPlayer,
-      rand
+      rand,
+      mxdMax
     );
     const aFemales = orderPlayersForType(
       excludeBusyPlayers(teamAFemales, slotBusy),
       type,
       state.typeCountByPlayer,
-      rand
+      rand,
+      mxdMax
     );
     const bMales = orderPlayersForType(
       excludeBusyPlayers(teamBMales, slotBusy),
       type,
       state.typeCountByPlayer,
-      rand
+      rand,
+      mxdMax
     );
     const bFemales = orderPlayersForType(
       excludeBusyPlayers(teamBFemales, slotBusy),
       type,
       state.typeCountByPlayer,
-      rand
+      rand,
+      mxdMax
     );
     if (!aMales[0] || !aFemales[0] || !bMales[0] || !bFemales[0]) return null;
     teamA = [aMales[0], aFemales[0]];
@@ -161,7 +169,7 @@ function makeTeamMatch(
     type,
     state.typeCountByPlayer,
     activeTypes,
-    mxdMatchTarget
+    typeTargets
   );
   const courtTypePenalty = computeCourtTypePenalty(type, preferredCourtType);
 
@@ -290,23 +298,46 @@ export function generateTeamSchedule(input: ScheduleInput, seed: number): Genera
 
   const schedule: ScheduleMatch[] = [];
   const enforceSlotUnique = input.courtCount >= 2;
-  const pinCourtTypes = shouldPinCourtTypes(input.courtCount, input.types.length);
-  const courtPreferredTypes = pinCourtTypes
-    ? buildCourtPreferredTypes(input.courtCount, input.types)
-    : [];
+  const mxdLimits = effectiveMxdLimits(input.types, input.mxdMin, input.mxdMax);
   const capQuotas = shouldCapPlayWithRest(
     allMales.length,
     allFemales.length,
     totalMatches,
     input.types
   )
-    ? targetTypeQuotas(allMales.length, allFemales.length, totalMatches)
+    ? targetTypeQuotas(allMales.length, allFemales.length, totalMatches, mxdLimits)
     : null;
-  const mxdMatchTarget = capQuotas
-    ? capQuotas.MXD
-    : targetEqualMxdMatches(allMales.length, allFemales.length, totalMatches);
+  const typeTargets =
+    capQuotas ??
+    targetTypeCounts(
+      allMales.length,
+      allFemales.length,
+      totalMatches,
+      targetEqualMxdMatches(
+        allMales.length,
+        allFemales.length,
+        totalMatches,
+        mxdLimits
+      )
+    );
+  const mxdHardMax = effectiveMxdHardMax(
+    allMales.length,
+    allFemales.length,
+    typeTargets.MXD,
+    mxdLimits.max
+  );
   const committedTypes = emptyTypeCounts();
   const fillLimit = capQuotas ? quotaTotal(capQuotas) : totalMatches;
+  const pinCourtTypes = shouldPinCourtTypes(input.courtCount, input.types.length);
+  const courtPreferredTypes = pinCourtTypes
+    ? buildCourtPreferredTypes(
+        input.courtCount,
+        input.types,
+        (mxdLimits.min !== null || mxdLimits.max !== null) && fillLimit > 0
+          ? typeTargets.MXD / fillLimit
+          : null
+      )
+    : [];
 
   for (const time of slots) {
     const slotBusy = enforceSlotUnique ? createSlotBusy() : null;
@@ -337,7 +368,8 @@ export function generateTeamSchedule(input: ScheduleInput, seed: number): Genera
             input.types,
             allMales,
             allFemales,
-            mxdMatchTarget,
+            typeTargets,
+            mxdHardMax,
             preferredCourtType
           );
           if (match && isMatchSlotAvailable(match.players, slotBusyForMatch)) {

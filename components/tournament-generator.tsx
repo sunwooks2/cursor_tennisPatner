@@ -81,6 +81,7 @@ import {
   validateManualMatchAssignment,
 } from "@/lib/schedule-manual";
 import { typesNeedFemale, typesNeedMale } from "@/lib/match-type-gender";
+import { hasAllMatchTypes } from "@/lib/schedule-common";
 import {
   addHoursToTime,
   DURATION_HOUR_OPTIONS,
@@ -887,6 +888,42 @@ export function TournamentGenerator() {
             })}
           </div>
         </div>
+        {input.mode !== "manual" && hasAllMatchTypes(input.types) && (
+          <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4 [&>*]:min-w-0">
+            <NumberStepper
+              label="인당 최소 혼복"
+              value={input.mxdMin ?? null}
+              min={1}
+              emptyLabel="자동"
+              onChange={(mxdMin) =>
+                setInput((prev) => ({
+                  ...prev,
+                  mxdMin,
+                  mxdMax:
+                    mxdMin !== null && prev.mxdMax != null && prev.mxdMax < mxdMin
+                      ? mxdMin
+                      : prev.mxdMax,
+                }))
+              }
+            />
+            <NumberStepper
+              label="인당 최대 혼복"
+              value={input.mxdMax ?? null}
+              min={1}
+              emptyLabel="자동"
+              onChange={(mxdMax) =>
+                setInput((prev) => ({
+                  ...prev,
+                  mxdMax,
+                  mxdMin:
+                    mxdMax !== null && prev.mxdMin != null && prev.mxdMin > mxdMax
+                      ? mxdMax
+                      : prev.mxdMin,
+                }))
+              }
+            />
+          </div>
+        )}
         <div className="mb-3">
           <p className="mb-1.5 text-xs font-semibold text-[var(--muted)]">진행시간</p>
           <div className="type-chip-group">
