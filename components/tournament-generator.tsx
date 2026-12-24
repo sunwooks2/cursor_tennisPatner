@@ -247,6 +247,13 @@ export function TournamentGenerator() {
       /** 서버에 저장된 시간대 순서 (undefined면 저장된 값 없음 → 링크의 so 사용) */
       let serverSlotOrder: SlotOrder | null | undefined;
 
+      // 명단과 대진표를 동시에 요청해 대기 시간을 줄임 (실패하면 null)
+      const needsSchedule = parsedInput.mode === "manual" || searchParams.has("seed");
+      const persistedPromise =
+        parsedEventId && needsSchedule
+          ? fetchEventSchedule(parsedEventId).catch(() => null)
+          : Promise.resolve(null);
+
       if (parsedEventId) {
         try {
           const roster = await fetchEventRoster(parsedEventId);
@@ -284,15 +291,12 @@ export function TournamentGenerator() {
           try {
             const base = generateSchedule(mergedInput, parsedSeed);
             let schedule = base.schedule;
-            try {
-              const persisted = await fetchEventSchedule(parsedEventId);
-              if (persisted?.mode === "manual") {
-                const parsed = parseManualSchedule(persisted.schedule);
-                if (parsed) schedule = parsed;
-                serverSlotOrder = persisted.slotOrder ?? null;
-              }
-            } catch {
-              // schedule fetch failure should not block view
+            const persisted = await persistedPromise;
+            if (cancelled) return;
+            if (persisted?.mode === "manual") {
+              const parsed = parseManualSchedule(persisted.schedule);
+              if (parsed) schedule = parsed;
+              serverSlotOrder = persisted.slotOrder ?? null;
             }
             setSeed(parsedSeed);
             setGenerated(rebuildManualGenerated(base, schedule, mergedInput));
@@ -302,13 +306,10 @@ export function TournamentGenerator() {
         }
       } else if (searchParams.has("seed") && mergedInput.mode !== "manual" && !validationError) {
         if (parsedEventId) {
-          try {
-            const persisted = await fetchEventSchedule(parsedEventId);
-            if (persisted) serverSlotOrder = persisted.slotOrder ?? null;
-          } catch {
-            // 순서 불러오기 실패 시 링크의 순서 사용
-          }
+          // 순서 불러오기 실패 시 링크의 순서 사용
+          const persisted = await persistedPromise;
           if (cancelled) return;
+          if (persisted) serverSlotOrder = persisted.slotOrder ?? null;
         }
         runGenerate(mergedInput, parsedSeed, undefined, parsedEventId);
       } else if (isAutoShared && validationError) {
@@ -1209,6 +1210,19 @@ export function TournamentGenerator() {
           message={generationToast.message}
           onClose={() => setGenerationToast(null)}
         />
+      )}
+
+      {isScheduleViewMode && !initialized && (
+        <section
+          role="status"
+          className="no-print mb-3 flex flex-col items-center gap-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] px-4 py-10"
+        >
+          <span
+            aria-hidden="true"
+            className="h-8 w-8 animate-spin rounded-full border-[3px] border-[var(--line)] border-t-[var(--muted)]"
+          />
+          <p className="m-0 text-sm font-semibold text-[var(--muted)]">대진표 불러오는 중…</p>
+        </section>
       )}
 
       {isScheduleViewMode && initialized && !generated && sharedLoadError && (
