@@ -14,12 +14,15 @@ export interface PersistedManualSchedule {
   }>;
   /** 시간대 순서 변경 (없으면 생성된 순서) */
   slotOrder?: number[] | null;
+  /** 놀리는 칭호 끄기 (없으면 켜짐) */
+  hideTeaseTitles?: boolean;
 }
 
-/** 자동 대진은 시드로 다시 만들 수 있어 시간대 순서만 저장 */
+/** 자동 대진은 시드로 다시 만들 수 있어 시간대 순서와 칭호 설정만 저장 */
 export interface PersistedAutoSchedule {
   mode: "auto";
   slotOrder: number[] | null;
+  hideTeaseTitles?: boolean;
 }
 
 export type PersistedSchedulePayload = PersistedManualSchedule | PersistedAutoSchedule;

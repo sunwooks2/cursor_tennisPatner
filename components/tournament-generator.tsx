@@ -31,6 +31,9 @@ import { NumberStepper } from "@/components/number-stepper";
 import { PlayerMatchCountSummary } from "@/components/player-match-count-summary";
 import { PlayerDoubleFaultStats } from "@/components/player-double-fault-stats";
 import { PlayerScoreRanking } from "@/components/player-score-ranking";
+import { MatchesCompleteDialog } from "@/components/matches-complete-dialog";
+import { PlayerTitleSection } from "@/components/player-title-section";
+import { PlayerTitleSheet } from "@/components/player-title-sheet";
 import { ScoreRankingHeader } from "@/components/score-ranking-header";
 import { TeamScoreSummary } from "@/components/team-score-summary";
 import { MobileScheduleByTime } from "@/components/mobile-schedule-by-time";
@@ -91,6 +94,9 @@ import {
   getGenerationFeedbackMessage,
   type GenerationFeedbackType,
 } from "@/lib/generation-feedback";
+import { hasSeenCompletion, markCompletionSeen } from "@/lib/completion-notice";
+import { computePlayerTitles } from "@/lib/player-titles";
+import { formatPlayerShortName, getTeamNameForPlayer } from "@/lib/team-stats";
 import { trackEvent } from "@/lib/track-event";
 import { fetchEventRoster, saveEventRoster } from "@/lib/roster-api";
 import {
@@ -152,6 +158,12 @@ export function TournamentGenerator() {
   const [rawGenerated, setGenerated] = useState<GeneratedSchedule | null>(null);
   /** 시간대 순서 변경 (null이면 생성된 순서) */
   const [slotOrder, setSlotOrder] = useState<SlotOrder | null>(null);
+  /** 놀리는 칭호 끄기 (이벤트에 저장돼 모두에게 적용) */
+  const [hideTeaseTitles, setHideTeaseTitles] = useState(false);
+  const [savingTease, setSavingTease] = useState(false);
+  const [titlePlayer, setTitlePlayer] = useState<string | null>(null);
+  const [completeNoticeOpen, setCompleteNoticeOpen] = useState(false);
+  const completionShownRef = useRef<string | null>(null);
   const [courtFilter, setCourtFilter] = useState<CourtFilter>("ALL");
   const [highlightedPlayer, setHighlightedPlayer] = useState<string | null>(null);
   const [initialized, setInitialized] = useState(false);
@@ -211,7 +223,12 @@ export function TournamentGenerator() {
       }
       const result = generateSchedule(nextInput, nextSeed);
       const eid = nextEventId ?? createEventId();
-      if (nextSeed !== seedRef.current) setSlotOrder(null);
+      if (nextSeed !== seedRef.current) {
+        setSlotOrder(null);
+        setHideTeaseTitles(false);
+      }
+      setTitlePlayer(null);
+      setCompleteNoticeOpen(false);
       setInput(nextInput);
       setSeed(nextSeed);
       setEventId(eid);
@@ -257,6 +274,7 @@ export function TournamentGenerator() {
       let rosterLoaded = false;
       /** 서버에 저장된 시간대 순서 (undefined면 저장된 값 없음 → 링크의 so 사용) */
       let serverSlotOrder: SlotOrder | null | undefined;
+      let serverHideTease = false;
 
       // 명단과 대진표를 동시에 요청해 대기 시간을 줄임
       const needsSchedule = parsedInput.mode === "manual" || searchParams.has("seed");
@@ -311,6 +329,7 @@ export function TournamentGenerator() {
               const parsed = parseManualSchedule(persisted.schedule);
               if (parsed) schedule = parsed;
               serverSlotOrder = persisted.slotOrder ?? null;
+              setHideTeaseTitles(persisted.hideTeaseTitles === true);
             }
             setSeed(parsedSeed);
             setGenerated(rebuildManualGenerated(base, schedule, mergedInput));
@@ -325,9 +344,11 @@ export function TournamentGenerator() {
           if (cancelled) return;
           if (persistedResult?.ok && persistedResult.value) {
             serverSlotOrder = persistedResult.value.slotOrder ?? null;
+            serverHideTease = persistedResult.value.hideTeaseTitles === true;
           }
         }
         runGenerate(mergedInput, parsedSeed, undefined, parsedEventId);
+        setHideTeaseTitles(serverHideTease);
       } else if (isAutoShared && validationError) {
         setSharedLoadError(validationError);
       }
@@ -548,6 +569,7 @@ export function TournamentGenerator() {
           manualLayout: input.manualLayout,
           schedule: rawGenerated.schedule,
           slotOrder,
+          hideTeaseTitles,
         }
       : null;
 
@@ -559,6 +581,7 @@ export function TournamentGenerator() {
     const base = rebuildManualGenerated(rawGenerated, [], nextInput);
     setGenerated(rebuildManualGenerated(base, schedule, nextInput));
     setSlotOrder(saved.slotOrder ?? null);
+    setHideTeaseTitles(saved.hideTeaseTitles === true);
   };
 
   /** 최신 대진표에서 한 칸만 바꿔 저장. 성공하면 화면도 최신으로 갱신 */
@@ -863,6 +886,7 @@ export function TournamentGenerator() {
           : order
       );
     },
+    onRemoteHideTease: setHideTeaseTitles,
   });
 
   /** 바뀐 순서를 이벤트에 저장해 링크를 가진 모든 사람에게 반영 */
@@ -874,10 +898,32 @@ export function TournamentGenerator() {
         localManual
           ? // 다른 사람이 배정한 내용을 덮어쓰지 않도록 최신 대진에 순서만 반영
             updateManualSchedule(eventId, localManual, (latest) => ({ ...latest, slotOrder: order }))
-          : saveEventSchedule(eventId, { mode: "auto", slotOrder: order })
+          : saveEventSchedule(eventId, { mode: "auto", slotOrder: order, hideTeaseTitles })
       );
     } catch {
       alert("시간대 순서를 저장하지 못했습니다. 다른 사람에게는 반영되지 않을 수 있습니다.");
+    }
+  };
+
+  /** 놀리는 칭호 설정을 이벤트에 저장해 모두에게 같은 칭호가 보이게 함 */
+  const handleToggleTease = async (allow: boolean) => {
+    if (!eventId || !rawGenerated) return;
+    const hide = !allow;
+    setHideTeaseTitles(hide);
+    setSavingTease(true);
+    trackEvent(allow ? "놀리는 카드 켜기" : "놀리는 카드 끄기");
+    try {
+      const localManual = localManualPayload();
+      await sharedSlotOrder.save(() =>
+        localManual
+          ? updateManualSchedule(eventId, localManual, (latest) => ({ ...latest, hideTeaseTitles: hide }))
+          : saveEventSchedule(eventId, { mode: "auto", slotOrder, hideTeaseTitles: hide })
+      );
+    } catch {
+      setHideTeaseTitles(!hide);
+      alert("카드 설정을 저장하지 못했습니다. 잠시 후 다시 시도해주세요.");
+    } finally {
+      setSavingTease(false);
     }
   };
 
@@ -954,6 +1000,50 @@ export function TournamentGenerator() {
     if (!generated) return false;
     return areAllMatchesScored(generated.schedule, matchScores);
   }, [generated, matchScores]);
+
+  const playerTitles = useMemo(
+    () =>
+      generated && allMatchesScored
+        ? computePlayerTitles(generated.schedule, matchScores, {
+            matchMinutes: input.matchMinutes,
+            allowTease: !hideTeaseTitles,
+          })
+        : null,
+    [generated, matchScores, allMatchesScored, input.matchMinutes, hideTeaseTitles]
+  );
+  const selectedTitle = titlePlayer ? playerTitles?.get(titlePlayer) : undefined;
+  const titleList = useMemo(
+    () =>
+      playerTitles && generated
+        ? [...generated.males, ...generated.females].flatMap((player) => playerTitles.get(player) ?? [])
+        : null,
+    [playerTitles, generated]
+  );
+  const playableMatches = schedule.filter((m) => !m.empty && m.teamA && m.teamB);
+  const scoredMatchCount = playableMatches.filter((m) =>
+    getScoreForSlot(matchScores, m.time, m.court)
+  ).length;
+  const getTitleDisplayName = (player: string) =>
+    generated?.teamInfo
+      ? formatPlayerShortName(player, getTeamNameForPlayer(player, generated.teamInfo))
+      : player;
+
+  // 마지막 점수가 들어오면(다른 사람이 입력한 경우 포함) 기기마다 한 번 알림
+  const editorOpen = !!scoreEditor || !!manualEditor || registrationOpen;
+  useEffect(() => {
+    if (!eventId || !allMatchesScored || editorOpen) return;
+    if (completionShownRef.current === eventId || hasSeenCompletion(eventId)) return;
+    completionShownRef.current = eventId;
+    markCompletionSeen(eventId);
+    setCompleteNoticeOpen(true);
+  }, [eventId, allMatchesScored, editorOpen]);
+
+  const closeCompleteNotice = useCallback(() => setCompleteNoticeOpen(false), []);
+  const closeTitleSheet = useCallback(() => setTitlePlayer(null), []);
+  const showResultSection = (sectionId: string) => {
+    setCompleteNoticeOpen(false);
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const doubleFaultGroups = useMemo(() => {
     if (!generated || !hasRecordedDoubleFaults(matchScores)) return [];
@@ -1516,7 +1606,10 @@ export function TournamentGenerator() {
           </section>
 
           {showScoreRankings && (
-            <section className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5">
+            <section
+              id="score-ranking"
+              className="mt-3 scroll-mt-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5"
+            >
               <ScoreRankingHeader />
               {teamScoreTotals.length > 0 && (
                 <TeamScoreSummary teams={teamScoreTotals} allMatchesComplete={allMatchesScored} />
@@ -1529,6 +1622,22 @@ export function TournamentGenerator() {
                 onHighlightPlayer={handleHighlightPlayer}
               />
             </section>
+          )}
+
+          {showScoreRankings && (
+            <PlayerTitleSection
+              titles={titleList}
+              scoredCount={scoredMatchCount}
+              totalCount={playableMatches.length}
+              allowTease={!hideTeaseTitles}
+              savingTease={savingTease}
+              getDisplayName={getTitleDisplayName}
+              onSelect={(player) => {
+                trackEvent("결과 카드 보기", { player });
+                setTitlePlayer(player);
+              }}
+              onToggleTease={(allow) => void handleToggleTease(allow)}
+            />
           )}
 
           {showDoubleFaultStats && (
@@ -1718,6 +1827,23 @@ export function TournamentGenerator() {
           await clearScore(toOriginalTime(scoreEditor.time), scoreEditor.court);
         }}
       />
+
+      {selectedTitle && (
+        <PlayerTitleSheet
+          title={selectedTitle}
+          displayName={getTitleDisplayName(selectedTitle.player)}
+          onClose={closeTitleSheet}
+          onShare={() => trackEvent("결과 카드 공유", { title: selectedTitle.title })}
+        />
+      )}
+
+      {completeNoticeOpen && allMatchesScored && !editorOpen && (
+        <MatchesCompleteDialog
+          onClose={closeCompleteNotice}
+          onShowRanking={() => showResultSection("score-ranking")}
+          onShowTitles={() => showResultSection("player-titles")}
+        />
+      )}
 
       <PlayerRegistrationSheet
         open={registrationOpen}

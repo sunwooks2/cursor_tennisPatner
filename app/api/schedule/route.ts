@@ -20,16 +20,18 @@ function normalizeSchedulePayload(value: unknown) {
     manualLayout?: string;
     schedule?: unknown;
     slotOrder?: unknown;
+    hideTeaseTitles?: unknown;
   };
   const slotOrder = normalizeSlotOrderValue(raw.slotOrder);
+  const titleSetting = raw.hideTeaseTitles === true ? { hideTeaseTitles: true } : {};
   if (raw.mode === "auto") {
-    return { mode: "auto" as const, slotOrder };
+    return { mode: "auto" as const, slotOrder, ...titleSetting };
   }
   if (raw.mode !== "manual") return null;
   const manualLayout: ManualLayout = raw.manualLayout === "team" ? "team" : "free";
   const schedule = parseManualSchedule(raw.schedule);
   if (!schedule) return null;
-  return { mode: "manual" as const, manualLayout, schedule, slotOrder };
+  return { mode: "manual" as const, manualLayout, schedule, slotOrder, ...titleSetting };
 }
 
 export async function GET(req: Request) {
