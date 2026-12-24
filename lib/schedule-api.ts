@@ -1,3 +1,5 @@
+import { withRetry } from "@/lib/with-retry";
+
 export interface PersistedManualSchedule {
   mode: "manual";
   manualLayout: "free" | "team";
@@ -44,4 +46,28 @@ export async function saveEventSchedule(
   if (!res.ok || !data.ok) {
     throw new Error(data.error ?? "대진표 저장에 실패했습니다.");
   }
+}
+
+let manualSaveQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * 저장 직전에 최신 대진표를 받아 바뀐 부분만 반영해 저장 (다른 사람이 배정한 내용을 덮어쓰지 않도록).
+ * - 서버에 저장된 대진표가 없으면 fallback을 기준으로 저장
+ * - 최신 대진표를 못 받으면 저장하지 않고 에러
+ * - 같은 화면에서 연달아 저장하면 순서대로 처리
+ */
+export function updateManualSchedule(
+  eventId: string,
+  fallback: PersistedManualSchedule,
+  update: (latest: PersistedManualSchedule) => PersistedManualSchedule
+): Promise<PersistedManualSchedule> {
+  const run = async () => {
+    const latest = await withRetry(() => fetchEventSchedule(eventId));
+    const next = update(latest?.mode === "manual" ? latest : fallback);
+    await saveEventSchedule(eventId, next);
+    return next;
+  };
+  const result = manualSaveQueue.then(run, run);
+  manualSaveQueue = result.catch(() => {});
+  return result;
 }

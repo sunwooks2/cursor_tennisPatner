@@ -51,7 +51,7 @@ import { MatchScoreSheet, type ScoreEditorTarget } from "@/components/match-scor
 import { PlayerRegistrationSheet } from "@/components/player-registration-sheet";
 import { ManualMatchSheet, type ManualMatchTarget } from "@/components/manual-match-sheet";
 import { getScoreForSlot, ScheduleSlotCell } from "@/components/schedule-slot-cell";
-import { createEventId } from "@/lib/match-scores";
+import { createEventId, makeMatchKey } from "@/lib/match-scores";
 import {
   areAllMatchesScored,
   computeFreeScoreRankingGroups,
@@ -92,7 +92,13 @@ import {
 } from "@/lib/generation-feedback";
 import { trackEvent } from "@/lib/track-event";
 import { fetchEventRoster, saveEventRoster } from "@/lib/roster-api";
-import { fetchEventSchedule, saveEventSchedule } from "@/lib/schedule-api";
+import {
+  fetchEventSchedule,
+  saveEventSchedule,
+  updateManualSchedule,
+  type PersistedManualSchedule,
+} from "@/lib/schedule-api";
+import { loadWithRetry } from "@/lib/with-retry";
 import { mergeRosterIntoInput, rosterFromInput } from "@/lib/roster";
 import {
   isTeamStyleSchedule,
@@ -114,6 +120,7 @@ import type {
   ManualLayout,
   MatchType,
   ScheduleInput,
+  ScheduleMatch,
   ScheduleMode,
 } from "@/lib/types";
 
@@ -133,6 +140,9 @@ const MANUAL_LAYOUT_OPTIONS: { value: ManualLayout; label: string }[] = [
   { value: "free", label: "기본" },
   { value: "team", label: "팀전" },
 ];
+
+/** 최신 대진표 기준으로 배정할 수 없을 때 */
+class ManualValidationError extends Error {}
 
 export function TournamentGenerator() {
   const searchParams = useSearchParams();
@@ -247,27 +257,27 @@ export function TournamentGenerator() {
       /** 서버에 저장된 시간대 순서 (undefined면 저장된 값 없음 → 링크의 so 사용) */
       let serverSlotOrder: SlotOrder | null | undefined;
 
-      // 명단과 대진표를 동시에 요청해 대기 시간을 줄임 (실패하면 null)
+      // 명단과 대진표를 동시에 요청해 대기 시간을 줄임
       const needsSchedule = parsedInput.mode === "manual" || searchParams.has("seed");
       const persistedPromise =
         parsedEventId && needsSchedule
-          ? fetchEventSchedule(parsedEventId).catch(() => null)
-          : Promise.resolve(null);
+          ? loadWithRetry(() => fetchEventSchedule(parsedEventId))
+          : null;
 
       if (parsedEventId) {
-        try {
-          const roster = await fetchEventRoster(parsedEventId);
-          if (roster) {
-            mergedInput = mergeRosterIntoInput(parsedInput, roster);
-            rosterSnapshotRef.current = JSON.stringify(roster);
-            rosterLoaded = true;
-          }
-        } catch {
-          // roster fetch failure should not block schedule view
+        const rosterResult = await loadWithRetry(() => fetchEventRoster(parsedEventId));
+        if (cancelled) return;
+        if (rosterResult.ok && rosterResult.value) {
+          mergedInput = mergeRosterIntoInput(parsedInput, rosterResult.value);
+          rosterSnapshotRef.current = JSON.stringify(rosterResult.value);
+          rosterLoaded = true;
+        } else if (!rosterResult.ok && parsedInput.mode === "manual") {
+          // 이름 없는 대진표를 보여주면 잘못 저장될 수 있어 막음 (자동 대진은 링크만으로 다시 만들 수 있어 계속 진행)
+          setSharedLoadError("선수 명단을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.");
+          setInitialized(true);
+          return;
         }
       }
-
-      if (cancelled) return;
 
       setInput(mergedInput);
       setDurationHours(inferDurationHours(mergedInput.startTime, mergedInput.endTime));
@@ -291,8 +301,11 @@ export function TournamentGenerator() {
           try {
             const base = generateSchedule(mergedInput, parsedSeed);
             let schedule = base.schedule;
-            const persisted = await persistedPromise;
+            const persistedResult = await persistedPromise;
             if (cancelled) return;
+            // 실패했을 때 빈 대진표를 보여주면 저장된 대진표를 덮어쓸 수 있음
+            if (persistedResult && !persistedResult.ok) throw new Error("schedule_load_failed");
+            const persisted = persistedResult?.value;
             if (persisted?.mode === "manual") {
               const parsed = parseManualSchedule(persisted.schedule);
               if (parsed) schedule = parsed;
@@ -301,15 +314,17 @@ export function TournamentGenerator() {
             setSeed(parsedSeed);
             setGenerated(rebuildManualGenerated(base, schedule, mergedInput));
           } catch {
-            setSharedLoadError("대진표를 불러오지 못했습니다.");
+            setSharedLoadError("저장된 대진표를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.");
           }
         }
       } else if (searchParams.has("seed") && mergedInput.mode !== "manual" && !validationError) {
         if (parsedEventId) {
           // 순서 불러오기 실패 시 링크의 순서 사용
-          const persisted = await persistedPromise;
+          const persistedResult = await persistedPromise;
           if (cancelled) return;
-          if (persisted) serverSlotOrder = persisted.slotOrder ?? null;
+          if (persistedResult?.ok && persistedResult.value) {
+            serverSlotOrder = persistedResult.value.slotOrder ?? null;
+          }
         }
         runGenerate(mergedInput, parsedSeed, undefined, parsedEventId);
       } else if (isAutoShared && validationError) {
@@ -448,23 +463,25 @@ export function TournamentGenerator() {
       return;
     }
 
-    try {
-      const roster = rosterFromInput(input);
-      await saveEventRoster(eventId, roster);
-      rosterSnapshotRef.current = JSON.stringify(roster);
-    } catch {
-      alert("선수 등록 정보 저장에 실패했습니다.");
-      return;
+    // 공유 링크로 연 수동 대진은 이미 저장돼 있어, 오래된 화면 내용으로 덮어쓰지 않음
+    const alreadySaved = generated.mode === "manual" && isScheduleViewMode;
+
+    if (!alreadySaved) {
+      try {
+        const roster = rosterFromInput(input);
+        await saveEventRoster(eventId, roster);
+        rosterSnapshotRef.current = JSON.stringify(roster);
+      } catch {
+        alert("선수 등록 정보 저장에 실패했습니다.");
+        return;
+      }
     }
 
-    if (generated.mode === "manual") {
+    const localManual = localManualPayload();
+    if (localManual && !alreadySaved) {
       try {
-        await saveEventSchedule(eventId, {
-          mode: "manual",
-          manualLayout: input.manualLayout,
-          schedule: rawGenerated?.schedule ?? [],
-          slotOrder,
-        });
+        // 이미 저장된 대진표가 있으면 그대로 두고, 없을 때만 화면의 대진표를 저장
+        await updateManualSchedule(eventId, localManual, (latest) => latest);
       } catch {
         alert("대진표 저장에 실패했습니다.");
         return;
@@ -495,9 +512,19 @@ export function TournamentGenerator() {
       const roster = rosterFromInput(nextInput);
       await saveEventRoster(eventId, roster);
       rosterSnapshotRef.current = JSON.stringify(roster);
-      if (nextInput.mode === "manual" && rawGenerated) {
+      const localManual = localManualPayload();
+      if (nextInput.mode === "manual" && rawGenerated && localManual) {
+        // 저장된 대진표의 선수 이름도 함께 바꿈
+        const saved = await updateManualSchedule(eventId, localManual, (latest) => ({
+          ...latest,
+          schedule: rebuildManualGenerated(
+            rawGenerated,
+            parseManualSchedule(latest.schedule) ?? rawGenerated.schedule,
+            nextInput
+          ).schedule,
+        }));
         setInput(nextInput);
-        setGenerated(rebuildManualGenerated(rawGenerated, rawGenerated.schedule, nextInput));
+        applySavedManual(saved, nextInput);
       } else {
         runGenerate(nextInput, seed, undefined, eventId);
       }
@@ -512,6 +539,53 @@ export function TournamentGenerator() {
     setManualEditor(target);
   };
 
+  /** 서버에 저장된 대진표가 없을 때 기준으로 쓸 현재 화면의 수동 대진 */
+  const localManualPayload = (): PersistedManualSchedule | null =>
+    rawGenerated?.mode === "manual"
+      ? {
+          mode: "manual",
+          manualLayout: input.manualLayout,
+          schedule: rawGenerated.schedule,
+          slotOrder,
+        }
+      : null;
+
+  /** 저장된 최신 대진표(다른 사람이 바꾼 내용 포함)를 화면에 반영 */
+  const applySavedManual = (saved: PersistedManualSchedule, nextInput: ScheduleInput) => {
+    if (!rawGenerated) return;
+    const schedule = parseManualSchedule(saved.schedule) ?? rawGenerated.schedule;
+    // 이름은 이미 저장된 값 기준이므로 새 명단으로 만든 틀에 그대로 넣음
+    const base = rebuildManualGenerated(rawGenerated, [], nextInput);
+    setGenerated(rebuildManualGenerated(base, schedule, nextInput));
+    setSlotOrder(saved.slotOrder ?? null);
+  };
+
+  /** 최신 대진표에서 한 칸만 바꿔 저장. 성공하면 화면도 최신으로 갱신 */
+  const saveManualCell = async (
+    time: string,
+    court: number,
+    cell: ScheduleMatch,
+    validate?: (schedule: ScheduleMatch[]) => string | null
+  ) => {
+    const localManual = localManualPayload();
+    if (!rawGenerated || !localManual) return;
+    const replaceCell = (latest: PersistedManualSchedule): PersistedManualSchedule => {
+      const schedule = parseManualSchedule(latest.schedule) ?? rawGenerated.schedule;
+      const error = validate?.(schedule);
+      if (error) throw new ManualValidationError(error);
+      return {
+        ...latest,
+        schedule: schedule.map((match) =>
+          match.time === time && match.court === court ? cell : match
+        ),
+      };
+    };
+    const saved = eventId
+      ? await updateManualSchedule(eventId, localManual, replaceCell)
+      : replaceCell(localManual);
+    applySavedManual(saved, input);
+  };
+
   const handleManualSave = async (payload: {
     type: MatchType;
     teamA: [string, string];
@@ -520,15 +594,18 @@ export function TournamentGenerator() {
     if (!rawGenerated || !manualEditor) return;
     const targetTime = toOriginalTime(manualEditor.time);
 
-    const error = validateManualMatchAssignment(
-      rawGenerated.schedule,
-      targetTime,
-      manualEditor.court,
-      payload.type,
-      payload.teamA,
-      payload.teamB,
-      rawGenerated.males
-    );
+    const { court } = manualEditor;
+    const validate = (schedule: ScheduleMatch[]) =>
+      validateManualMatchAssignment(
+        schedule,
+        targetTime,
+        court,
+        payload.type,
+        payload.teamA,
+        payload.teamB,
+        rawGenerated.males
+      );
+    const error = validate(rawGenerated.schedule);
     if (error) {
       alert(error);
       return;
@@ -540,31 +617,22 @@ export function TournamentGenerator() {
       const teamB: [string, string] = [payload.teamB[0].trim(), payload.teamB[1].trim()];
       const hasPlayers = teamA.some(Boolean) || teamB.some(Boolean);
 
-      const schedule = rawGenerated.schedule.map((match) =>
-        match.time === targetTime && match.court === manualEditor.court
-          ? hasPlayers
-            ? {
-                time: match.time,
-                court: match.court,
-                type: payload.type,
-                teamA,
-                teamB,
-              }
-            : { time: match.time, court: match.court, pending: true }
-          : match
+      await saveManualCell(
+        targetTime,
+        court,
+        hasPlayers
+          ? { time: targetTime, court, type: payload.type, teamA, teamB }
+          : { time: targetTime, court, pending: true },
+        validate
       );
-      const next = rebuildManualGenerated(rawGenerated, schedule, input);
-      setGenerated(next);
       setManualEditor(null);
-      if (eventId) {
-        await saveEventSchedule(eventId, {
-          mode: "manual",
-          manualLayout: input.manualLayout,
-          schedule,
-          slotOrder,
-        });
-      }
       trackEvent("수동배정 저장");
+    } catch (error) {
+      alert(
+        error instanceof ManualValidationError
+          ? `다른 사람이 대진표를 바꿔서 저장하지 못했습니다. ${error.message}`
+          : "저장하지 못했습니다. 잠시 후 다시 시도해주세요."
+      );
     } finally {
       setManualSaving(false);
     }
@@ -576,23 +644,13 @@ export function TournamentGenerator() {
 
     setManualSaving(true);
     try {
-      const schedule = rawGenerated.schedule.map((match) =>
-        match.time === targetTime && match.court === manualEditor.court
-          ? { time: match.time, court: match.court, pending: true }
-          : match
-      );
-      const next = rebuildManualGenerated(rawGenerated, schedule, input);
-      setGenerated(next);
+      const { court } = manualEditor;
+      await saveManualCell(targetTime, court, { time: targetTime, court, pending: true });
       setManualEditor(null);
-      await clearScore(targetTime, manualEditor.court);
-      if (eventId) {
-        await saveEventSchedule(eventId, {
-          mode: "manual",
-          manualLayout: input.manualLayout,
-          schedule,
-          slotOrder,
-        });
-      }
+      // 점수가 없으면 삭제할 것도 없음
+      if (rawMatchScores[makeMatchKey(targetTime, court)]) await clearScore(targetTime, court);
+    } catch {
+      alert("비우지 못했습니다. 잠시 후 다시 시도해주세요.");
     } finally {
       setManualSaving(false);
     }
@@ -810,18 +868,13 @@ export function TournamentGenerator() {
   const persistSlotOrder = async (order: SlotOrder | null) => {
     if (!eventId || !rawGenerated) return;
     try {
-      if (rawGenerated.mode === "manual") {
-        // 다른 사람이 배정한 내용을 덮어쓰지 않도록 최신 대진에 순서만 반영
-        const latest = await fetchEventSchedule(eventId).catch(() => null);
-        await sharedSlotOrder.save({
-          mode: "manual",
-          manualLayout: input.manualLayout,
-          schedule: latest?.mode === "manual" ? latest.schedule : rawGenerated.schedule,
-          slotOrder: order,
-        });
-      } else {
-        await sharedSlotOrder.save({ mode: "auto", slotOrder: order });
-      }
+      const localManual = localManualPayload();
+      await sharedSlotOrder.save(() =>
+        localManual
+          ? // 다른 사람이 배정한 내용을 덮어쓰지 않도록 최신 대진에 순서만 반영
+            updateManualSchedule(eventId, localManual, (latest) => ({ ...latest, slotOrder: order }))
+          : saveEventSchedule(eventId, { mode: "auto", slotOrder: order })
+      );
     } catch {
       alert("시간대 순서를 저장하지 못했습니다. 다른 사람에게는 반영되지 않을 수 있습니다.");
     }
@@ -1229,9 +1282,21 @@ export function TournamentGenerator() {
         <section className="no-print mb-3 rounded-xl border border-[#f5c6c6] bg-[#fff5f5] p-4">
           <p className="m-0 text-sm font-semibold text-[#c0392b]">공유 대진표를 불러오지 못했습니다.</p>
           <p className="m-0 mt-1 text-sm text-[var(--muted)]">{sharedLoadError}</p>
-          <Link href="/" className="btn btn-primary mt-3 inline-flex">
-            나도 생성하기
-          </Link>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setSharedLoadError(null);
+                setInitialized(false);
+              }}
+            >
+              다시 시도
+            </button>
+            <Link href="/" className="btn btn-ghost inline-flex">
+              나도 생성하기
+            </Link>
+          </div>
         </section>
       )}
 

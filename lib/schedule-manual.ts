@@ -4,7 +4,7 @@ import {
   computePlayerStatsFromSchedule,
   computePlayStatFromSchedule,
 } from "@/lib/compute-player-stats";
-import { getBusyPlayersAtTime, getAssignedPlayers, getMatchPlayers, isPlayableMatch } from "@/lib/match-utils";
+import { getBusyPlayersAtTime, getMatchPlayers, isPlayableMatch } from "@/lib/match-utils";
 import { buildTeamPlayers } from "@/lib/team-stats";
 import type {
   GeneratedSchedule,
@@ -250,13 +250,11 @@ export function validateManualMatchAssignment(
     return "같은 선수를 중복 선택할 수 없습니다.";
   }
 
-  const busy = getBusyPlayersAtTime(schedule, time);
-  for (const match of schedule) {
-    if (match.time !== time || match.court === court) continue;
-    for (const player of getAssignedPlayers(match)) {
-      busy.add(player);
-    }
-  }
+  // 지금 고치는 칸에 있던 선수는 제외하고, 다른 코트만 확인
+  const busy = getBusyPlayersAtTime(
+    schedule.filter((match) => match.court !== court),
+    time
+  );
 
   for (const player of players) {
     if (busy.has(player)) {

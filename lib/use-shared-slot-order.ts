@@ -1,11 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import {
-  fetchEventSchedule,
-  saveEventSchedule,
-  type PersistedSchedulePayload,
-} from "@/lib/schedule-api";
+import { fetchEventSchedule } from "@/lib/schedule-api";
 import type { SlotOrder } from "@/lib/slot-order";
 
 const POLL_MS = 30_000;
@@ -60,16 +56,15 @@ export function useSharedSlotOrder({
   }, [eventId, active, refresh]);
 
   const save = useCallback(
-    async (payload: PersistedSchedulePayload) => {
-      if (!eventId) return;
+    async (task: () => Promise<unknown>) => {
       savingCountRef.current += 1;
       try {
-        await saveEventSchedule(eventId, payload);
+        await task();
       } finally {
         savingCountRef.current -= 1;
       }
     },
-    [eventId]
+    []
   );
 
   return { save };
