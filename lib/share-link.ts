@@ -102,7 +102,7 @@ export async function shareScheduleLink(url: string): Promise<ShareResult> {
   if (typeof navigator.share === "function") {
     try {
       await navigator.share({
-        title: "테니스 대진표",
+        title: "🎾 Tennis 대진/점수계산기",
         text: "테니스 대진표를 확인해보세요.",
         url,
       });
