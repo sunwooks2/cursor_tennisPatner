@@ -11,6 +11,7 @@ interface PlayerTitleSectionProps {
   savingTease: boolean;
   getDisplayName: (player: string) => string;
   onSelect: (player: string) => void;
+  onShowAll: () => void;
   onToggleTease: (allow: boolean) => void;
 }
 
@@ -22,6 +23,7 @@ export function PlayerTitleSection({
   savingTease,
   getDisplayName,
   onSelect,
+  onShowAll,
   onToggleTease,
 }: PlayerTitleSectionProps) {
   return (
@@ -37,6 +39,16 @@ export function PlayerTitleSection({
           ? "무슨 카드를 받았을까요?"
           : `점수가 다 들어오면 한 명씩 카드가 공개돼요. (${scoredCount}/${totalCount}경기)`}
       </p>
+
+      {titles ? (
+        <button
+          type="button"
+          className="score-sheet-action-btn score-sheet-action-btn--secondary mt-3 w-full"
+          onClick={onShowAll}
+        >
+          전체 카드 한 장으로 공유
+        </button>
+      ) : null}
 
       {titles ? (
         <ul className="title-list">

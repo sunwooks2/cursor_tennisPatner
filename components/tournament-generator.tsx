@@ -31,6 +31,7 @@ import { NumberStepper } from "@/components/number-stepper";
 import { PlayerMatchCountSummary } from "@/components/player-match-count-summary";
 import { PlayerDoubleFaultStats } from "@/components/player-double-fault-stats";
 import { PlayerScoreRanking } from "@/components/player-score-ranking";
+import { AllTitlesSheet } from "@/components/all-titles-sheet";
 import { MatchesCompleteDialog } from "@/components/matches-complete-dialog";
 import { PlayerTitleSection } from "@/components/player-title-section";
 import { PlayerTitleSheet } from "@/components/player-title-sheet";
@@ -162,6 +163,7 @@ export function TournamentGenerator() {
   const [hideTeaseTitles, setHideTeaseTitles] = useState(false);
   const [savingTease, setSavingTease] = useState(false);
   const [titlePlayer, setTitlePlayer] = useState<string | null>(null);
+  const [allTitlesOpen, setAllTitlesOpen] = useState(false);
   const [completeNoticeOpen, setCompleteNoticeOpen] = useState(false);
   const completionShownRef = useRef<string | null>(null);
   const [courtFilter, setCourtFilter] = useState<CourtFilter>("ALL");
@@ -228,6 +230,7 @@ export function TournamentGenerator() {
         setHideTeaseTitles(false);
       }
       setTitlePlayer(null);
+      setAllTitlesOpen(false);
       setCompleteNoticeOpen(false);
       setInput(nextInput);
       setSeed(nextSeed);
@@ -1040,6 +1043,7 @@ export function TournamentGenerator() {
 
   const closeCompleteNotice = useCallback(() => setCompleteNoticeOpen(false), []);
   const closeTitleSheet = useCallback(() => setTitlePlayer(null), []);
+  const closeAllTitles = useCallback(() => setAllTitlesOpen(false), []);
   const showResultSection = (sectionId: string) => {
     setCompleteNoticeOpen(false);
     document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1636,6 +1640,10 @@ export function TournamentGenerator() {
                 trackEvent("결과 카드 보기", { player });
                 setTitlePlayer(player);
               }}
+              onShowAll={() => {
+                trackEvent("전체 카드 보기");
+                setAllTitlesOpen(true);
+              }}
               onToggleTease={(allow) => void handleToggleTease(allow)}
             />
           )}
@@ -1834,6 +1842,15 @@ export function TournamentGenerator() {
           displayName={getTitleDisplayName(selectedTitle.player)}
           onClose={closeTitleSheet}
           onShare={() => trackEvent("결과 카드 공유", { title: selectedTitle.title })}
+        />
+      )}
+
+      {allTitlesOpen && titleList && (
+        <AllTitlesSheet
+          titles={titleList}
+          getDisplayName={getTitleDisplayName}
+          onClose={closeAllTitles}
+          onShare={() => trackEvent("전체 카드 공유", { count: titleList.length })}
         />
       )}
 

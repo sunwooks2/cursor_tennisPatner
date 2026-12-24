@@ -1,4 +1,3 @@
-import type { Ref } from "react";
 import { getTitleArt } from "@/lib/title-art";
 import type { PlayerTitle } from "@/lib/player-titles";
 
@@ -6,16 +5,14 @@ import type { PlayerTitle } from "@/lib/player-titles";
 export function PlayerTitleCard({
   title,
   displayName,
-  ref,
 }: {
   title: PlayerTitle;
   displayName: string;
-  ref?: Ref<HTMLDivElement>;
 }) {
   const { svg, background, color } = getTitleArt(title.id);
 
   return (
-    <div ref={ref} className="title-card" style={{ background, color }}>
+    <div className="title-card" style={{ background, color }}>
       <p className="title-card__name">{displayName}의 결과 카드</p>
       <div className="title-card__art">
         <svg viewBox="0 0 270 220" aria-hidden dangerouslySetInnerHTML={{ __html: svg }} />

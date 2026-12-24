@@ -2036,3 +2036,40 @@ button.player-score-ranking__name:hover {
   font-size: 12px;
   font-weight: 500;
 }
+
+.title-sheet__preview--tall {
+  width: 100%;
+  max-height: calc(100dvh - 13rem);
+  aspect-ratio: auto;
+  align-items: flex-start;
+  overflow-y: auto;
+}
+
+.title-sheet__preview--tall img {
+  height: auto;
+}
+
+.title-board {
+  background: var(--text);
+  color: #fff;
+}
+
+.title-board .title-board__heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0 24px;
+  font-size: 44px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.title-board__count {
+  color: var(--primary);
+}
+
+.title-board__grid {
+  display: flex;
+  flex-wrap: wrap;
+}
