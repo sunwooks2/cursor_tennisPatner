@@ -31,6 +31,7 @@ import { NumberStepper } from "@/components/number-stepper";
 import { PlayerMatchCountSummary } from "@/components/player-match-count-summary";
 import { PlayerDoubleFaultStats } from "@/components/player-double-fault-stats";
 import { PlayerScoreRanking } from "@/components/player-score-ranking";
+import { ScoreRankingHeader } from "@/components/score-ranking-header";
 import { TeamScoreSummary } from "@/components/team-score-summary";
 import { MobileScheduleByTime } from "@/components/mobile-schedule-by-time";
 import { PlayerHighlightChips } from "@/components/player-highlight-chips";
@@ -1516,7 +1517,7 @@ export function TournamentGenerator() {
 
           {showScoreRankings && (
             <section className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5">
-              <p className="mb-2 text-xs font-semibold text-[var(--muted)]">점수 합산</p>
+              <ScoreRankingHeader />
               {teamScoreTotals.length > 0 && (
                 <TeamScoreSummary teams={teamScoreTotals} allMatchesComplete={allMatchesScored} />
               )}
