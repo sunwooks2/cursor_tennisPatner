@@ -62,10 +62,28 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const eid = normalizeEid(body.eid);
-    const schedule = normalizeSchedulePayload(body.schedule);
+    let schedule = normalizeSchedulePayload(body.schedule);
 
     if (!eid || !schedule) {
       return NextResponse.json({ ok: false, error: "입력값이 올바르지 않습니다." }, { status: 400 });
+    }
+
+    if (schedule.mode === "auto") {
+      // 선수를 바꾼 대진을 아직 모르는 화면이 순서·카드 설정만 저장할 때, 바꾼 배정이 지워지지 않게 함
+      const current = await postToGoogleScript({ kind: "schedule_get", eid });
+      if (!current.ok && current.error !== "missing_url") {
+        return NextResponse.json({ ok: false, error: "대진표 저장에 실패했습니다." }, { status: 502 });
+      }
+      const saved = current.ok ? normalizeSchedulePayload(current.schedule ?? null) : null;
+      if (saved?.mode === "manual") {
+        schedule = {
+          mode: "manual",
+          manualLayout: saved.manualLayout,
+          schedule: saved.schedule,
+          slotOrder: schedule.slotOrder,
+          ...(schedule.hideTeaseTitles ? { hideTeaseTitles: true } : {}),
+        };
+      }
     }
 
     const payload = JSON.stringify(schedule);

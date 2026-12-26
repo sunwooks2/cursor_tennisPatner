@@ -109,7 +109,9 @@ import {
 import { loadWithRetry } from "@/lib/with-retry";
 import { mergeRosterIntoInput, rosterFromInput } from "@/lib/roster";
 import {
+  applyManualSchedule,
   isTeamStyleSchedule,
+  layoutOfInput,
   parseManualSchedule,
   rebuildManualGenerated,
   validateManualMatchAssignment,
@@ -191,8 +193,10 @@ export function TournamentGenerator() {
   const inputRef = useRef(input);
   const seedRef = useRef(seed);
   const rosterSnapshotRef = useRef("");
+  const rawGeneratedRef = useRef(rawGenerated);
   inputRef.current = input;
   seedRef.current = seed;
+  rawGeneratedRef.current = rawGenerated;
 
   const triggerGenerationFeedback = useCallback(
     (type: GenerationFeedbackType, result: GeneratedSchedule) => {
@@ -278,6 +282,8 @@ export function TournamentGenerator() {
       /** 서버에 저장된 시간대 순서 (undefined면 저장된 값 없음 → 링크의 so 사용) */
       let serverSlotOrder: SlotOrder | null | undefined;
       let serverHideTease = false;
+      /** 자동 대진에서 선수를 바꿔 저장해 둔 배정 */
+      let serverManualSchedule: ScheduleMatch[] | null = null;
 
       // 명단과 대진표를 동시에 요청해 대기 시간을 줄임
       const needsSchedule = parsedInput.mode === "manual" || searchParams.has("seed");
@@ -348,9 +354,16 @@ export function TournamentGenerator() {
           if (persistedResult?.ok && persistedResult.value) {
             serverSlotOrder = persistedResult.value.slotOrder ?? null;
             serverHideTease = persistedResult.value.hideTeaseTitles === true;
+            if (persistedResult.value.mode === "manual") {
+              serverManualSchedule = parseManualSchedule(persistedResult.value.schedule);
+            }
           }
         }
         runGenerate(mergedInput, parsedSeed, undefined, parsedEventId);
+        if (serverManualSchedule) {
+          const saved = serverManualSchedule;
+          setGenerated((prev) => (prev ? applyManualSchedule(prev, saved, mergedInput) : prev));
+        }
         setHideTeaseTitles(serverHideTease);
       } else if (isAutoShared && validationError) {
         setSharedLoadError(validationError);
@@ -379,7 +392,7 @@ export function TournamentGenerator() {
         if (!roster) return;
 
         const merged = mergeRosterIntoInput(inputRef.current, roster);
-        if (inputRef.current.mode === "manual") {
+        if (rawGeneratedRef.current?.mode === "manual") {
           setInput(merged);
           setGenerated((prev) =>
             prev ? rebuildManualGenerated(prev, prev.schedule, merged) : prev
@@ -466,10 +479,17 @@ export function TournamentGenerator() {
       return;
     }
     if (generated.mode === "manual") {
-      if (!window.confirm("배정한 선수 정보가 모두 지워집니다. 격자를 초기화할까요?")) {
+      const isGrid = input.mode === "manual";
+      if (
+        !window.confirm(
+          isGrid
+            ? "배정한 선수 정보가 모두 지워집니다. 격자를 초기화할까요?"
+            : "직접 바꾼 선수 배정이 모두 지워집니다. 다시 생성할까요?"
+        )
+      ) {
         return;
       }
-      trackEvent("격자 초기화");
+      trackEvent(isGrid ? "격자 초기화" : "다시 생성");
     } else {
       trackEvent("다시 생성");
     }
@@ -534,11 +554,15 @@ export function TournamentGenerator() {
 
     setRosterSaving(true);
     try {
+      let localManual = localManualPayload();
+      if (!localManual && (await fetchEventSchedule(eventId))?.mode === "manual") {
+        // 다른 사람이 방금 선수를 바꾼 자동 대진
+        localManual = toManualPayload();
+      }
       const roster = rosterFromInput(nextInput);
       await saveEventRoster(eventId, roster);
       rosterSnapshotRef.current = JSON.stringify(roster);
-      const localManual = localManualPayload();
-      if (nextInput.mode === "manual" && rawGenerated && localManual) {
+      if (rawGenerated && localManual) {
         // 저장된 대진표의 선수 이름도 함께 바꿈
         const saved = await updateManualSchedule(eventId, localManual, (latest) => ({
           ...latest,
@@ -564,12 +588,16 @@ export function TournamentGenerator() {
     setManualEditor(target);
   };
 
-  /** 서버에 저장된 대진표가 없을 때 기준으로 쓸 현재 화면의 수동 대진 */
+  /** 직접 배정했거나 선수를 바꾼 대진이면, 서버에 저장된 대진표가 없을 때 기준으로 쓸 현재 화면의 배정 */
   const localManualPayload = (): PersistedManualSchedule | null =>
-    rawGenerated?.mode === "manual"
+    rawGenerated?.mode === "manual" ? toManualPayload() : null;
+
+  /** 현재 화면의 배정 (자동 대진 포함) */
+  const toManualPayload = (): PersistedManualSchedule | null =>
+    rawGenerated
       ? {
           mode: "manual",
-          manualLayout: input.manualLayout,
+          manualLayout: rawGenerated.manualLayout ?? layoutOfInput(input),
           schedule: rawGenerated.schedule,
           slotOrder,
           hideTeaseTitles,
@@ -580,9 +608,7 @@ export function TournamentGenerator() {
   const applySavedManual = (saved: PersistedManualSchedule, nextInput: ScheduleInput) => {
     if (!rawGenerated) return;
     const schedule = parseManualSchedule(saved.schedule) ?? rawGenerated.schedule;
-    // 이름은 이미 저장된 값 기준이므로 새 명단으로 만든 틀에 그대로 넣음
-    const base = rebuildManualGenerated(rawGenerated, [], nextInput);
-    setGenerated(rebuildManualGenerated(base, schedule, nextInput));
+    setGenerated(applyManualSchedule(rawGenerated, schedule, nextInput));
     setSlotOrder(saved.slotOrder ?? null);
     setHideTeaseTitles(saved.hideTeaseTitles === true);
   };
@@ -594,7 +620,8 @@ export function TournamentGenerator() {
     cell: ScheduleMatch,
     validate?: (schedule: ScheduleMatch[]) => string | null
   ) => {
-    const localManual = localManualPayload();
+    // 자동 대진은 처음 선수를 바꿀 때 전체 배정을 함께 저장
+    const localManual = toManualPayload();
     if (!rawGenerated || !localManual) return;
     const replaceCell = (latest: PersistedManualSchedule): PersistedManualSchedule => {
       const schedule = parseManualSchedule(latest.schedule) ?? rawGenerated.schedule;
@@ -607,10 +634,13 @@ export function TournamentGenerator() {
         ),
       };
     };
-    const saved = eventId
-      ? await updateManualSchedule(eventId, localManual, replaceCell)
-      : replaceCell(localManual);
-    applySavedManual(saved, input);
+    if (!eventId) {
+      applySavedManual(replaceCell(localManual), input);
+      return;
+    }
+    await sharedSlotOrder.save(async () => {
+      applySavedManual(await updateManualSchedule(eventId, localManual, replaceCell), input);
+    });
   };
 
   const handleManualSave = async (payload: {
@@ -890,6 +920,18 @@ export function TournamentGenerator() {
       );
     },
     onRemoteHideTease: setHideTeaseTitles,
+    onRemoteManual: (payload) => {
+      if (slotDraggingRef.current) return;
+      const remote = parseManualSchedule(payload.schedule);
+      if (!remote) return;
+      setGenerated((prev) => {
+        if (!prev) return prev;
+        const isSame =
+          prev.mode === "manual" &&
+          JSON.stringify(parseManualSchedule(prev.schedule)) === JSON.stringify(remote);
+        return isSame ? prev : applyManualSchedule(prev, remote, inputRef.current);
+      });
+    },
   });
 
   /** 바뀐 순서를 이벤트에 저장해 링크를 가진 모든 사람에게 반영 */
@@ -1069,7 +1111,6 @@ export function TournamentGenerator() {
     searchParams.has("seed") ||
     (searchParams.get("mode") === "manual" && searchParams.has("eid"));
 
-  const isManualMode = generated?.mode === "manual";
   const showFreeRoster =
     input.mode === "free" || (input.mode === "manual" && input.manualLayout === "free");
   const showTeamRoster =
@@ -1576,7 +1617,7 @@ export function TournamentGenerator() {
                                 teamInfo={generated.teamInfo}
                                 highlightedPlayer={highlightActive ? highlightedPlayer : null}
                                 score={getScoreForSlot(matchScores, time, court)}
-                                manualMode={isManualMode}
+                                manualMode
                                 onEditScore={handleEditScore}
                                 onEditManual={handleEditManual}
                               />
@@ -1598,7 +1639,7 @@ export function TournamentGenerator() {
                 highlightedPlayer={highlightedPlayer}
                 highlightActive={highlightActive}
                 matchScores={matchScores}
-                manualMode={isManualMode}
+                manualMode
                 onEditScore={handleEditScore}
                 onEditManual={handleEditManual}
                 draggingTime={slotDrag.draggingTime}
@@ -1700,7 +1741,7 @@ export function TournamentGenerator() {
               <h1 className="print-title">
                 {isTeamStyleSchedule(generated)
                   ? "테니스 팀전 대진표"
-                  : generated.mode === "manual"
+                  : input.mode === "manual"
                     ? "테니스 대진표 (수동)"
                     : "테니스 대진표"}
               </h1>

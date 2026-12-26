@@ -7,6 +7,7 @@ export interface PersistedManualSchedule {
     time: string;
     court: number;
     empty?: boolean;
+    rest?: boolean;
     pending?: boolean;
     type?: string;
     teamA?: [string, string];
@@ -18,7 +19,10 @@ export interface PersistedManualSchedule {
   hideTeaseTitles?: boolean;
 }
 
-/** 자동 대진은 시드로 다시 만들 수 있어 시간대 순서와 칭호 설정만 저장 */
+/**
+ * 자동 대진은 시드로 다시 만들 수 있어 시간대 순서와 칭호 설정만 저장.
+ * 선수를 바꾼 자동 대진은 PersistedManualSchedule로 저장됨
+ */
 export interface PersistedAutoSchedule {
   mode: "auto";
   slotOrder: number[] | null;

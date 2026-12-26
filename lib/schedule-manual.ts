@@ -281,6 +281,27 @@ export function validateManualMatchAssignment(
   return null;
 }
 
+/** 저장된 배정을 화면용 대진으로 바꿈. 자동 대진도 선수를 바꾸면 이 형태가 됨 */
+export function applyManualSchedule(
+  generated: GeneratedSchedule,
+  schedule: ScheduleMatch[],
+  input: ScheduleInput
+): GeneratedSchedule {
+  const manual: GeneratedSchedule = {
+    ...generated,
+    mode: "manual",
+    manualLayout: generated.manualLayout ?? layoutOfInput(input),
+  };
+  // 이름은 이미 저장된 값 기준이므로 새 명단으로 만든 틀에 그대로 넣음
+  const base = rebuildManualGenerated(manual, [], input);
+  return rebuildManualGenerated(base, schedule, input);
+}
+
+/** 자동 대진은 모드가 곧 배정 방식(자유/팀전) */
+export function layoutOfInput(input: ScheduleInput): ManualLayout {
+  return input.mode === "manual" ? resolveManualLayout(input) : input.mode;
+}
+
 export function serializeManualSchedule(schedule: ScheduleMatch[]): string {
   return JSON.stringify(schedule);
 }
@@ -296,6 +317,7 @@ export function parseManualSchedule(value: unknown): ScheduleMatch[] | null {
       time: row.time,
       court: row.court,
       empty: row.empty,
+      rest: row.rest,
       pending: row.pending,
       type: row.type,
       teamA: row.teamA,

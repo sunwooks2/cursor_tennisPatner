@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { formatTeamSummary } from "@/lib/parse-schedule-input";
 import { formatMatchText } from "@/lib/schedule";
+import { isTeamStyleSchedule } from "@/lib/schedule-manual";
 import type { GeneratedSchedule, MatchType, PlayerStat, ScheduleInput, ScheduleMatch } from "@/lib/types";
 
 const TYPE_LABELS: { key: MatchType; label: string }[] = [
@@ -264,12 +265,12 @@ async function buildWorkbook(
   const writer = new SheetWriter(worksheet);
   const courtCount = input.courtCount;
 
-  writer.writeTitle(generated.mode === "team" ? "테니스 팀전 대진표" : "테니스 대진표");
+  writer.writeTitle(isTeamStyleSchedule(generated) ? "테니스 팀전 대진표" : "테니스 대진표");
   writer.writeMeta(
     `${input.startTime} ~ ${input.endTime} · 코트 ${input.courtCount} · 경기 ${input.matchMinutes}분`
   );
 
-  if (generated.mode === "team" && generated.teamInfo) {
+  if (isTeamStyleSchedule(generated) && generated.teamInfo) {
     const matchCount = generated.schedule.filter((m) => !m.empty).length;
     writer.writeMeta(
       formatTeamSummary(
@@ -352,7 +353,7 @@ async function buildWorkbook(
 
   const allPlayers = stats.map((s) => s.player);
 
-  if (generated.mode === "team" && generated.teamInfo) {
+  if (isTeamStyleSchedule(generated) && generated.teamInfo) {
     const { teamAName, teamBName, teamAMales, teamAFemales, teamBMales, teamBFemales } =
       generated.teamInfo;
     const teamAPlayers = [...teamAMales, ...teamAFemales];
