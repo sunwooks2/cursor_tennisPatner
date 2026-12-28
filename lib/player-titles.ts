@@ -49,9 +49,11 @@ interface PlayerRecord {
   sixOnes: number;
   sixFours: number;
   minPoints: number;
-  /** 가장 많이 나온 스코어와 횟수 */
+  /** 진 경기를 빼고 가장 많이 나온 스코어와 횟수 (0:6 두 번 같은 기록으로 놀리지 않도록) */
   repeatedScore: string;
   repeatedCount: number;
+  /** 모든 경기의 스코어가 다름 */
+  allScoresDiffer: boolean;
   mixedMatches: number;
   /** 승리한 경기 유형(남복·여복·혼복) 수 */
   typesWon: number;
@@ -259,7 +261,7 @@ const TITLE_RULES: TitleRule[] = [
   { id: "copy", title: "복붙 장인", joke: "Ctrl+C, Ctrl+V.", weight: 8,
     when: (r) => r.repeatedCount >= 2, most: (r) => r.repeatedCount, fact: (r) => `${r.repeatedScore} 스코어만 ${r.repeatedCount}번.` },
   { id: "buffet", title: "스코어 뷔페", joke: "한 접시씩 다 먹어봄.", weight: 6,
-    when: (r) => r.matches >= 3 && r.repeatedCount === 1, fact: (r) => `${r.matches}경기 점수가 전부 다름.` },
+    when: (r) => r.matches >= 3 && r.allScoresDiffer, fact: (r) => `${r.matches}경기 점수가 전부 다름.` },
   { id: "umbrella", title: "득점 보험", joke: "보험사가 탐내는 인재.", weight: 6,
     when: (r) => r.minPoints >= 3, most: (r) => r.minPoints, fact: (r) => `모든 경기 ${r.minPoints}점 이상 보장.` },
   { id: "eraser", title: "한 경기만 지워줘", joke: "그 경기는 없던 걸로.", weight: 7, tease: true,
@@ -384,7 +386,9 @@ function buildRecords(schedule: ScheduleMatch[], matchScores: MatchScores) {
       if (m > 0) escapedStreak = Math.max(escapedStreak, lossRun);
       lossRun = m < 0 ? lossRun + 1 : 0;
     }
-    const [repeatedScore, repeatedCount] = maxCount(list.map((g) => `${g.own}:${g.opp}`));
+    const [repeatedScore, repeatedCount] = maxCount(
+      list.filter((g) => g.own >= g.opp).map((g) => `${g.own}:${g.opp}`)
+    );
     const lostTo = new Set<string>();
     let avenged = false;
     list.forEach((g, i) => {
@@ -423,6 +427,7 @@ function buildRecords(schedule: ScheduleMatch[], matchScores: MatchScores) {
       minPoints: Math.min(...list.map((g) => g.own)),
       repeatedScore,
       repeatedCount,
+      allScoresDiffer: new Set(list.map((g) => `${g.own}:${g.opp}`)).size === list.length,
       mixedMatches: list.filter((g) => g.type === "MXD").length,
       typesWon: new Set(list.filter((g) => g.own > g.opp).map((g) => g.type)).size,
       opponents: new Set(list.flatMap((g) => g.rivals)).size,
