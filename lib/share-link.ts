@@ -17,7 +17,8 @@ export function buildScheduleSearchParams(
   input: ScheduleInput,
   seed: number,
   eventId?: string | null,
-  slotOrder?: readonly number[] | null
+  slotOrder?: readonly number[] | null,
+  title?: string
 ): URLSearchParams {
   const q = new URLSearchParams({
     c: String(input.courtCount),
@@ -41,6 +42,11 @@ export function buildScheduleSearchParams(
 
   if (eventId) {
     q.set("eid", eventId);
+  }
+
+  // 링크 미리보기에 쓰는 이름. 화면에는 서버에 저장된 최신 이름을 우선 보여줌
+  if (title) {
+    q.set("name", title);
   }
 
   if (slotOrder && !isIdentitySlotOrder(slotOrder)) {
@@ -79,9 +85,10 @@ export function buildScheduleShareUrl(
   input: ScheduleInput,
   seed: number,
   eventId?: string | null,
-  slotOrder?: readonly number[] | null
+  slotOrder?: readonly number[] | null,
+  title?: string
 ): string {
-  return `${window.location.origin}?${buildScheduleSearchParams(input, seed, eventId, slotOrder).toString()}`;
+  return `${window.location.origin}?${buildScheduleSearchParams(input, seed, eventId, slotOrder, title).toString()}`;
 }
 
 export function syncScheduleUrl(input: ScheduleInput, seed: number, eventId?: string | null): void {
@@ -98,12 +105,12 @@ export function parseEventIdFromSearchParams(params: URLSearchParams): string | 
 
 export type ShareResult = "shared" | "copied";
 
-export async function shareScheduleLink(url: string): Promise<ShareResult> {
+export async function shareScheduleLink(url: string, name?: string): Promise<ShareResult> {
   if (typeof navigator.share === "function") {
     try {
       await navigator.share({
-        title: "🎾 Tennis 대진/점수계산기",
-        text: "테니스 대진표를 확인해보세요.",
+        title: name ? `🎾 ${name}` : "🎾 Tennis 대진/점수계산기",
+        text: name ? `${name} 대진표를 확인해보세요.` : "테니스 대진표를 확인해보세요.",
         url,
       });
       return "shared";

@@ -17,6 +17,8 @@ export interface PersistedManualSchedule {
   slotOrder?: number[] | null;
   /** 놀리는 칭호 끄기 (없으면 켜짐) */
   hideTeaseTitles?: boolean;
+  /** 대진 이름 (없으면 정한 적 없음, 빈 문자열이면 지움) */
+  title?: string;
 }
 
 /**
@@ -27,6 +29,8 @@ export interface PersistedAutoSchedule {
   mode: "auto";
   slotOrder: number[] | null;
   hideTeaseTitles?: boolean;
+  /** 대진 이름 (없으면 정한 적 없음, 빈 문자열이면 지움) */
+  title?: string;
 }
 
 export type PersistedSchedulePayload = PersistedManualSchedule | PersistedAutoSchedule;

@@ -32,6 +32,8 @@ import { PlayerMatchCountSummary } from "@/components/player-match-count-summary
 import { PlayerDoubleFaultStats } from "@/components/player-double-fault-stats";
 import { PlayerScoreRanking } from "@/components/player-score-ranking";
 import { AllTitlesSheet } from "@/components/all-titles-sheet";
+import { BracketTitle } from "@/components/bracket-title";
+import { RecentBrackets } from "@/components/recent-brackets";
 import { InstallAppButton } from "@/components/install-app-button";
 import { MatchesCompleteDialog } from "@/components/matches-complete-dialog";
 import { PlayerTitleSection } from "@/components/player-title-section";
@@ -74,6 +76,7 @@ import {
 import { computeTeamScoreTotals } from "@/lib/team-score-totals";
 import { useMatchScores } from "@/lib/use-match-scores";
 import {
+  buildScheduleSearchParams,
   buildScheduleShareUrl,
   parseEventIdFromSearchParams,
   shareScheduleLink,
@@ -97,6 +100,9 @@ import {
   type GenerationFeedbackType,
 } from "@/lib/generation-feedback";
 import { hasSeenCompletion, markCompletionSeen } from "@/lib/completion-notice";
+import { normalizeBracketTitle } from "@/lib/bracket-title";
+import { detectInstallEnvironment } from "@/lib/install-app";
+import { describeInput, rememberBracket } from "@/lib/recent-brackets";
 import { computePlayerTitles } from "@/lib/player-titles";
 import { formatPlayerShortName, getTeamNameForPlayer } from "@/lib/team-stats";
 import { trackEvent } from "@/lib/track-event";
@@ -164,6 +170,9 @@ export function TournamentGenerator() {
   const [slotOrder, setSlotOrder] = useState<SlotOrder | null>(null);
   /** 놀리는 칭호 끄기 (이벤트에 저장돼 모두에게 적용) */
   const [hideTeaseTitles, setHideTeaseTitles] = useState(false);
+  /** 대진 이름 (이벤트에 저장돼 모두에게 적용) */
+  const [bracketTitle, setBracketTitle] = useState("");
+  const [isInstalledApp, setIsInstalledApp] = useState(false);
   const [savingTease, setSavingTease] = useState(false);
   const [titlePlayer, setTitlePlayer] = useState<string | null>(null);
   const [allTitlesOpen, setAllTitlesOpen] = useState(false);
@@ -195,6 +204,8 @@ export function TournamentGenerator() {
   const seedRef = useRef(seed);
   const rosterSnapshotRef = useRef("");
   const rawGeneratedRef = useRef(rawGenerated);
+  const bracketTitleRef = useRef(bracketTitle);
+  bracketTitleRef.current = bracketTitle;
   inputRef.current = input;
   seedRef.current = seed;
   rawGeneratedRef.current = rawGenerated;
@@ -250,6 +261,7 @@ export function TournamentGenerator() {
           mode: "manual",
           manualLayout: nextInput.manualLayout,
           schedule: result.schedule,
+          ...(bracketTitleRef.current ? { title: bracketTitleRef.current } : {}),
         }).catch(() => {});
       }
       if (feedback) {
@@ -283,6 +295,9 @@ export function TournamentGenerator() {
       /** 서버에 저장된 시간대 순서 (undefined면 저장된 값 없음 → 링크의 so 사용) */
       let serverSlotOrder: SlotOrder | null | undefined;
       let serverHideTease = false;
+      setBracketTitle(
+        parsedEventId ? (normalizeBracketTitle(searchParams.get("name")) ?? "") : ""
+      );
       /** 자동 대진에서 선수를 바꿔 저장해 둔 배정 */
       let serverManualSchedule: ScheduleMatch[] | null = null;
 
@@ -340,6 +355,7 @@ export function TournamentGenerator() {
               if (parsed) schedule = parsed;
               serverSlotOrder = persisted.slotOrder ?? null;
               setHideTeaseTitles(persisted.hideTeaseTitles === true);
+              if (persisted.title !== undefined) setBracketTitle(persisted.title);
             }
             setSeed(parsedSeed);
             setGenerated(rebuildManualGenerated(base, schedule, mergedInput));
@@ -355,6 +371,7 @@ export function TournamentGenerator() {
           if (persistedResult?.ok && persistedResult.value) {
             serverSlotOrder = persistedResult.value.slotOrder ?? null;
             serverHideTease = persistedResult.value.hideTeaseTitles === true;
+            if (persistedResult.value.title !== undefined) setBracketTitle(persistedResult.value.title);
             if (persistedResult.value.mode === "manual") {
               serverManualSchedule = parseManualSchedule(persistedResult.value.schedule);
             }
@@ -534,9 +551,10 @@ export function TournamentGenerator() {
       }
     }
 
-    const url = buildScheduleShareUrl(input, seed, eventId, slotOrder);
+    const url = buildScheduleShareUrl(input, seed, eventId, slotOrder, bracketTitle);
+    rememberCurrentBracket();
     try {
-      const result = await shareScheduleLink(url);
+      const result = await shareScheduleLink(url, bracketTitle);
       if (result === "shared") {
         alert("공유했습니다.");
       } else {
@@ -602,6 +620,7 @@ export function TournamentGenerator() {
           schedule: rawGenerated.schedule,
           slotOrder,
           hideTeaseTitles,
+          ...(bracketTitle ? { title: bracketTitle } : {}),
         }
       : null;
 
@@ -612,6 +631,7 @@ export function TournamentGenerator() {
     setGenerated(applyManualSchedule(rawGenerated, schedule, nextInput));
     setSlotOrder(saved.slotOrder ?? null);
     setHideTeaseTitles(saved.hideTeaseTitles === true);
+    if (saved.title !== undefined) setBracketTitle(saved.title);
   };
 
   /** 최신 대진표에서 한 칸만 바꿔 저장. 성공하면 화면도 최신으로 갱신 */
@@ -921,6 +941,7 @@ export function TournamentGenerator() {
       );
     },
     onRemoteHideTease: setHideTeaseTitles,
+    onRemoteTitle: setBracketTitle,
     onRemoteManual: (payload) => {
       if (slotDraggingRef.current) return;
       const remote = parseManualSchedule(payload.schedule);
@@ -970,6 +991,25 @@ export function TournamentGenerator() {
       alert("카드 설정을 저장하지 못했습니다. 잠시 후 다시 시도해주세요.");
     } finally {
       setSavingTease(false);
+    }
+  };
+
+  /** 대진 이름을 이벤트에 저장해 링크를 가진 모두에게 보여줌 */
+  const handleTitleSave = async (title: string): Promise<boolean> => {
+    if (!eventId || !rawGenerated) return false;
+    try {
+      const localManual = localManualPayload();
+      await sharedSlotOrder.save(() =>
+        localManual
+          ? updateManualSchedule(eventId, localManual, (latest) => ({ ...latest, title }))
+          : saveEventSchedule(eventId, { mode: "auto", slotOrder, hideTeaseTitles, title })
+      );
+      setBracketTitle(title);
+      trackEvent("대진 이름 저장");
+      return true;
+    } catch {
+      alert("대진 이름을 저장하지 못했습니다. 잠시 후 다시 시도해주세요.");
+      return false;
     }
   };
 
@@ -1112,6 +1152,28 @@ export function TournamentGenerator() {
     searchParams.has("seed") ||
     (searchParams.get("mode") === "manual" && searchParams.has("eid"));
 
+  /** 이 기기의 "최근 본 대진"에 넣음 */
+  const rememberCurrentBracket = () => {
+    if (!eventId || !generated) return;
+    rememberBracket({
+      eventId,
+      query: buildScheduleSearchParams(input, seed, eventId, null, bracketTitle).toString(),
+      title: bracketTitle,
+      ...describeInput(input),
+      viewedAt: Date.now(),
+    });
+  };
+  const hasBracket = !!generated;
+
+  useEffect(() => {
+    if (isScheduleViewMode && initialized && hasBracket) rememberCurrentBracket();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 대진을 열었을 때와 이름·명단이 바뀔 때만 기록
+  }, [isScheduleViewMode, initialized, hasBracket, eventId, bracketTitle, input]);
+
+  useEffect(() => {
+    setIsInstalledApp(detectInstallEnvironment() === "installed");
+  }, []);
+
   const showFreeRoster =
     input.mode === "free" || (input.mode === "manual" && input.manualLayout === "free");
   const showTeamRoster =
@@ -1155,6 +1217,15 @@ export function TournamentGenerator() {
           </div>
         </div>
       </header>
+
+      {!isScheduleViewMode && <RecentBrackets />}
+
+      {/* 설치한 앱에는 뒤로 가기 버튼이 없어 목록으로 가는 길을 둠 */}
+      {isScheduleViewMode && isInstalledApp && (
+        <a href="/" className="no-print btn btn-ghost btn-compact mb-3 inline-flex">
+          ‹ 최근 본 대진
+        </a>
+      )}
 
       {!isScheduleViewMode && (
       <section className="no-print mb-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5">
@@ -1484,7 +1555,7 @@ export function TournamentGenerator() {
 
           <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="mb-0 text-[1.1rem] font-semibold">생성된 대진표</h2>
+              <BracketTitle key={eventId} title={bracketTitle} onSave={handleTitleSave} />
               {eventId && (
                 <button
                   type="button"
@@ -1743,7 +1814,9 @@ export function TournamentGenerator() {
           <div className="print-content">
             <header className="print-header">
               <h1 className="print-title">
-                {isTeamStyleSchedule(generated)
+                {bracketTitle
+                  ? bracketTitle
+                  : isTeamStyleSchedule(generated)
                   ? "테니스 팀전 대진표"
                   : input.mode === "manual"
                     ? "테니스 대진표 (수동)"

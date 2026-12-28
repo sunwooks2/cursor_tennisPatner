@@ -16,6 +16,7 @@ export function useSharedSlotOrder({
   paused,
   onRemoteOrder,
   onRemoteHideTease,
+  onRemoteTitle,
   onRemoteManual,
 }: {
   eventId: string | null;
@@ -23,6 +24,7 @@ export function useSharedSlotOrder({
   paused: boolean;
   onRemoteOrder: (order: SlotOrder | null) => void;
   onRemoteHideTease: (hide: boolean) => void;
+  onRemoteTitle: (title: string) => void;
   onRemoteManual: (payload: PersistedManualSchedule) => void;
 }) {
   const savingCountRef = useRef(0);
@@ -31,10 +33,12 @@ export function useSharedSlotOrder({
   const pausedRef = useRef(paused);
   const onRemoteOrderRef = useRef(onRemoteOrder);
   const onRemoteHideTeaseRef = useRef(onRemoteHideTease);
+  const onRemoteTitleRef = useRef(onRemoteTitle);
   const onRemoteManualRef = useRef(onRemoteManual);
   pausedRef.current = paused;
   onRemoteOrderRef.current = onRemoteOrder;
   onRemoteHideTeaseRef.current = onRemoteHideTease;
+  onRemoteTitleRef.current = onRemoteTitle;
   onRemoteManualRef.current = onRemoteManual;
 
   const refresh = useCallback(async () => {
@@ -47,6 +51,7 @@ export function useSharedSlotOrder({
       if (payload.mode === "manual") onRemoteManualRef.current(payload);
       onRemoteOrderRef.current(payload.slotOrder ?? null);
       onRemoteHideTeaseRef.current(payload.hideTeaseTitles === true);
+      if (payload.title !== undefined) onRemoteTitleRef.current(payload.title);
     } catch {
       // 시트 미설정·네트워크 오류 시 현재 순서 유지
     }

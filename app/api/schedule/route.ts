@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { parseManualSchedule } from "@/lib/schedule-manual";
 import { postToGoogleScript } from "@/lib/google-script-server";
 import { normalizeSlotOrderValue } from "@/lib/slot-order";
+import { normalizeBracketTitle } from "@/lib/bracket-title";
 import type { ManualLayout } from "@/lib/types";
 
 const MAX_EID_LENGTH = 32;
@@ -21,17 +22,22 @@ function normalizeSchedulePayload(value: unknown) {
     schedule?: unknown;
     slotOrder?: unknown;
     hideTeaseTitles?: unknown;
+    title?: unknown;
   };
   const slotOrder = normalizeSlotOrderValue(raw.slotOrder);
-  const titleSetting = raw.hideTeaseTitles === true ? { hideTeaseTitles: true } : {};
+  const title = normalizeBracketTitle(raw.title);
+  const extras = {
+    ...(raw.hideTeaseTitles === true ? { hideTeaseTitles: true } : {}),
+    ...(title !== undefined ? { title } : {}),
+  };
   if (raw.mode === "auto") {
-    return { mode: "auto" as const, slotOrder, ...titleSetting };
+    return { mode: "auto" as const, slotOrder, ...extras };
   }
   if (raw.mode !== "manual") return null;
   const manualLayout: ManualLayout = raw.manualLayout === "team" ? "team" : "free";
   const schedule = parseManualSchedule(raw.schedule);
   if (!schedule) return null;
-  return { mode: "manual" as const, manualLayout, schedule, slotOrder, ...titleSetting };
+  return { mode: "manual" as const, manualLayout, schedule, slotOrder, ...extras };
 }
 
 export async function GET(req: Request) {
@@ -75,6 +81,9 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: false, error: "대진표 저장에 실패했습니다." }, { status: 502 });
       }
       const saved = current.ok ? normalizeSchedulePayload(current.schedule ?? null) : null;
+      // 대진 이름을 함께 보내지 않은 저장은 기존 이름을 유지
+      const title = schedule.title ?? saved?.title;
+      if (title !== undefined) schedule = { ...schedule, title };
       if (saved?.mode === "manual") {
         schedule = {
           mode: "manual",
@@ -82,6 +91,7 @@ export async function POST(req: Request) {
           schedule: saved.schedule,
           slotOrder: schedule.slotOrder,
           ...(schedule.hideTeaseTitles ? { hideTeaseTitles: true } : {}),
+          ...(title !== undefined ? { title } : {}),
         };
       }
     }

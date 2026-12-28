@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import { INSTALL_CAPTURE_SCRIPT, KAKAO_ESCAPE_SCRIPT } from "@/lib/install-app";
+import { DESCRIPTION, SITE_NAME } from "@/lib/site";
 import "./globals.css";
 
-const SITE_NAME = "Tennis 대진/점수계산기";
 const TITLE = `🎾 ${SITE_NAME}`;
-const DESCRIPTION = "대진표 만들고 점수까지 한 번에";
 
 // 공유 미리보기 이미지·아이콘은 app/opengraph-image.png, icon.svg, apple-icon.png 를 자동으로 사용
 export const metadata: Metadata = {
