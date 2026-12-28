@@ -10,6 +10,8 @@ interface MyPlayerSheetProps {
   /** 지난번에 고른 이름과 같은 선수 */
   suggestion: { player: string; name: string } | null;
   selected: string | null;
+  /** 모든 경기가 끝난 대진: 고르면 결과 카드가 열림 */
+  finished: boolean;
   onSelect: (player: string, name: string) => void;
   onGuest: () => void;
   onClose: () => void;
@@ -20,7 +22,7 @@ function Art({ svg }: { svg: string }) {
 }
 
 /** 대진표를 처음 열었을 때 내가 누구인지 고르는 창 */
-export function MyPlayerSheet({ generated, suggestion, selected, onSelect, onGuest, onClose }: MyPlayerSheetProps) {
+export function MyPlayerSheet({ generated, suggestion, selected, finished, onSelect, onGuest, onClose }: MyPlayerSheetProps) {
   const [showList, setShowList] = useState(!suggestion);
 
   useEffect(() => {
@@ -55,8 +57,12 @@ export function MyPlayerSheet({ generated, suggestion, selected, onSelect, onGue
         </h2>
         <p className="m-0 mt-0.5 text-center text-sm leading-relaxed text-[var(--muted)]">
           {suggestion && !showList
-            ? "내 차례와 경기 결과를 알려드릴게요."
-            : "이름을 누르면 내 차례와 경기 결과를 알려드려요."}
+            ? finished
+              ? "경기가 다 끝났어요. 결과 카드를 보여드릴게요!"
+              : "내 차례와 경기 결과를 알려드릴게요."
+            : finished
+              ? "이름을 누르면 내 결과 카드를 보여드려요!"
+              : "이름을 누르면 내 차례와 경기 결과를 알려드려요."}
         </p>
 
         {showList && (
@@ -117,7 +123,7 @@ export function MyPlayerSheet({ generated, suggestion, selected, onSelect, onGue
             지나가는 행인이에요
           </button>
         </div>
-        <p className="m-0 mt-2 text-center text-xs text-[var(--muted)]">고른 이름은 이 폰에만 저장돼요.</p>
+        <p className="m-0 mt-2 text-center text-xs text-[var(--muted)]">고른 이름은 이 기기에만 저장돼요.</p>
       </div>
     </div>
   );

@@ -1157,8 +1157,7 @@ export function TournamentGenerator() {
     myChoice?.eventId === eventId &&
     chosen !== GUEST &&
     !me &&
-    hasNamedPlayers &&
-    !allMatchesScored;
+    hasNamedPlayers;
   const askedPlayerRef = useRef<string | null>(null);
   useEffect(() => {
     if (!shouldAskPlayer || !eventId || askedPlayerRef.current === eventId) return;
@@ -1169,10 +1168,12 @@ export function TournamentGenerator() {
       if (document.querySelector('[role="dialog"]')) return;
       window.clearInterval(timer);
       askedPlayerRef.current = eventId;
+      // 이미 끝난 대진이면 이 창이 완료 창을 대신함 (고르면 바로 결과 카드)
+      if (allMatchesScored) markCompletionSeen(eventId);
       setMySheetOpen(true);
     }, 700);
     return () => window.clearInterval(timer);
-  }, [shouldAskPlayer, eventId]);
+  }, [shouldAskPlayer, eventId, allMatchesScored]);
 
   const chooseMyPlayer = (player: string, name: string) => {
     if (!eventId) return;
@@ -1180,6 +1181,7 @@ export function TournamentGenerator() {
     setMyChoice({ eventId, player });
     setMySheetOpen(false);
     setHighlightedPlayer(null);
+    if (player !== GUEST && allMatchesScored) setTitlePlayer(player);
     trackEvent(player === GUEST ? "게스트 선택" : "선수 선택");
   };
   const closeMySheet = useCallback(() => setMySheetOpen(false), []);
@@ -1187,10 +1189,16 @@ export function TournamentGenerator() {
   useEffect(() => {
     if (!eventId || !allMatchesScored || editorOpen) return;
     if (completionShownRef.current === eventId || hasSeenCompletion(eventId)) return;
+    // 곧 이름을 물어볼 거면 창이 두 번 뜨지 않게 함
+    const willAsk =
+      shouldAskPlayer &&
+      askedPlayerRef.current !== eventId &&
+      !detectInstallEnvironment().startsWith("kakao");
+    if (willAsk) return;
     completionShownRef.current = eventId;
     markCompletionSeen(eventId);
     setCompleteNoticeOpen(true);
-  }, [eventId, allMatchesScored, editorOpen]);
+  }, [eventId, allMatchesScored, editorOpen, shouldAskPlayer]);
 
   // 새 점수가 들어오면(다른 사람이 입력한 경우 포함) 1등 교체 같은 소식을 잠깐 보여줌
   const [scoreMoments, setScoreMoments] = useState<ScoreMoment[]>([]);
@@ -1576,6 +1584,7 @@ export function TournamentGenerator() {
           generated={generated}
           suggestion={mySuggestion}
           selected={me}
+          finished={allMatchesScored}
           onSelect={chooseMyPlayer}
           onGuest={() => chooseMyPlayer(GUEST, "")}
           onClose={closeMySheet}
@@ -1704,8 +1713,15 @@ export function TournamentGenerator() {
                       <br />
                       {myNext
                         ? `${myNext.slotsAhead === 0 ? "지금 차례" : "다음 경기"} ${myNext.time} 코트${myNext.court} · ${getTitleDisplayName(myNext.partner)}님과`
-                        : "오늘 경기를 모두 마쳤어요."}
+                        : allMatchesScored
+                          ? "모든 경기가 끝났어요."
+                          : "내 경기를 모두 마쳤어요."}
                     </p>
+                    {allMatchesScored ? (
+                      <button type="button" className="btn btn-primary btn-compact" onClick={() => setTitlePlayer(me)}>
+                        내 카드 보기
+                      </button>
+                    ) : (
                     <button
                       type="button"
                       className="btn btn-ghost btn-compact"
@@ -1714,10 +1730,15 @@ export function TournamentGenerator() {
                     >
                       {highlightedPlayer === me ? "전체 보기" : "내 경기만"}
                     </button>
+                    )}
                   </>
                 ) : (
                   <>
-                    <p>내 이름을 고르면 차례를 알려드려요.</p>
+                    <p>
+                      {allMatchesScored
+                        ? "내 이름을 고르면 결과 카드를 보여드려요."
+                        : "내 이름을 고르면 차례를 알려드려요."}
+                    </p>
                     <button type="button" className="btn btn-ghost btn-compact" onClick={() => setMySheetOpen(true)}>
                       이름 고르기
                     </button>
