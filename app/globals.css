@@ -2564,3 +2564,58 @@ button.player-score-ranking__name:hover {
     box-shadow: 0 0 0 3px #182433;
   }
 }
+
+/* 대진 설정: 기본 3칸, pair는 2칸 */
+.setup-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.setup-grid--pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.setup-grid > * {
+  min-width: 0;
+}
+
+.setup-grid__label,
+.setup-grid > label > span:first-child {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.8125rem;
+}
+
+.setup-grid input {
+  height: 2.625rem;
+  padding-block: 0;
+}
+
+.setup-grid > label > input {
+  padding-inline: 0.25rem;
+  text-align: center;
+}
+
+@media (min-width: 768px) {
+  .setup-grid {
+    max-width: 34rem;
+  }
+}
+
+@media (max-width: 767px) {
+  /* 칸을 누르면 시간 선택이 열리므로 시계 아이콘은 숨겨 글자 자리를 확보 */
+  .setup-grid input[type="time"]::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  .setup-grid .stepper-btn {
+    width: 2.25rem;
+  }
+
+  .setup-grid > label > input {
+    font-size: 0.8125rem;
+  }
+}

@@ -130,12 +130,8 @@ import {
 } from "@/lib/schedule-manual";
 import { typesNeedFemale, typesNeedMale } from "@/lib/match-type-gender";
 import { hasAllMatchTypes } from "@/lib/schedule-common";
-import {
-  addHoursToTime,
-  DURATION_HOUR_OPTIONS,
-  inferDurationHours,
-  type DurationHours,
-} from "@/lib/schedule-duration";
+import { endTimeFor, getDurationHours } from "@/lib/schedule-duration";
+import { DurationStepper } from "@/components/duration-stepper";
 import type {
   CourtFilter,
   GeneratedSchedule,
@@ -199,7 +195,6 @@ export function TournamentGenerator() {
   );
   const [resultsPulse, setResultsPulse] = useState(false);
   const [generateFlash, setGenerateFlash] = useState<GenerationFeedbackType | null>(null);
-  const [durationHours, setDurationHours] = useState<DurationHours | null>(4.5);
   const [eventId, setEventId] = useState<string | null>(null);
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [rosterSaving, setRosterSaving] = useState(false);
@@ -334,7 +329,6 @@ export function TournamentGenerator() {
       }
 
       setInput(mergedInput);
-      setDurationHours(inferDurationHours(mergedInput.startTime, mergedInput.endTime));
       if (parsedEventId) {
         setEventId(parsedEventId);
       }
@@ -858,24 +852,23 @@ export function TournamentGenerator() {
     });
   };
 
+  /** 시작시간을 바꾸면 진행시간을 유지한 채 종료시간을 옮김 */
   const handleStartTimeChange = (startTime: string) => {
-    setInput((prev) => ({
-      ...prev,
-      startTime,
-      endTime: durationHours ? addHoursToTime(startTime, durationHours) : prev.endTime,
-    }));
+    setInput((prev) => {
+      const hours = getDurationHours(prev.startTime, prev.endTime);
+      return {
+        ...prev,
+        startTime,
+        endTime: startTime && hours ? endTimeFor(startTime, hours) : prev.endTime,
+      };
+    });
   };
 
-  const handleDurationHoursChange = (hours: DurationHours) => {
-    setDurationHours(hours);
-    setInput((prev) => ({
-      ...prev,
-      endTime: addHoursToTime(prev.startTime, hours),
-    }));
+  const handleDurationHoursChange = (hours: number) => {
+    setInput((prev) => ({ ...prev, endTime: endTimeFor(prev.startTime, hours) }));
   };
 
   const handleEndTimeChange = (endTime: string) => {
-    setDurationHours(inferDurationHours(input.startTime, endTime));
     setInput((prev) => ({ ...prev, endTime }));
   };
 
@@ -1408,63 +1401,13 @@ export function TournamentGenerator() {
             })}
           </div>
         </div>
-        {input.mode !== "manual" && hasAllMatchTypes(input.types) && (
-          <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4 [&>*]:min-w-0">
-            <NumberStepper
-              label="인당 최소 혼복"
-              value={input.mxdMin ?? null}
-              min={1}
-              emptyLabel="자동"
-              onChange={(mxdMin) =>
-                setInput((prev) => ({
-                  ...prev,
-                  mxdMin,
-                  mxdMax:
-                    mxdMin !== null && prev.mxdMax != null && prev.mxdMax < mxdMin
-                      ? mxdMin
-                      : prev.mxdMax,
-                }))
-              }
-            />
-            <NumberStepper
-              label="인당 최대 혼복"
-              value={input.mxdMax ?? null}
-              min={1}
-              emptyLabel="자동"
-              onChange={(mxdMax) =>
-                setInput((prev) => ({
-                  ...prev,
-                  mxdMax,
-                  mxdMin:
-                    mxdMax !== null && prev.mxdMin != null && prev.mxdMin > mxdMax
-                      ? mxdMax
-                      : prev.mxdMin,
-                }))
-              }
-            />
-          </div>
-        )}
-        <div className="mb-3">
-          <p className="mb-1.5 text-xs font-semibold text-[var(--muted)]">진행시간</p>
-          <div className="type-chip-group">
-            {DURATION_HOUR_OPTIONS.map((hours) => (
-              <button
-                key={hours}
-                type="button"
-                onClick={(e) => {
-                  handleDurationHoursChange(hours);
-                  e.currentTarget.blur();
-                }}
-                className={`type-chip ${durationHours === hours ? "type-chip--active" : ""}`}
-                aria-pressed={durationHours === hours}
-              >
-                {hours}시간
-              </button>
-            ))}
-          </div>
-        </div>
         <form onSubmit={handleSubmit} className="grid gap-3 md:grid-cols-3">
-          <div className="col-span-full grid grid-cols-2 gap-2 md:grid-cols-4 [&>*]:min-w-0">
+          <div className="setup-grid setup-grid--pair col-span-full">
+            <DurationStepper
+              startTime={input.startTime}
+              endTime={input.endTime}
+              onChange={handleDurationHoursChange}
+            />
             <NumberStepper
               label="코트 수"
               value={input.courtCount}
@@ -1472,18 +1415,8 @@ export function TournamentGenerator() {
               highlighted={!!maxCourtsHint}
               onChange={(courtCount) => setInput((prev) => ({ ...prev, courtCount }))}
             />
-            <label className="block min-w-0">
-              <span className="mb-1.5 block text-[0.92rem]">경기시간(분)</span>
-              <input
-                type="number"
-                min={10}
-                step={5}
-                required
-                value={input.matchMinutes}
-                onChange={(e) => setInput((prev) => ({ ...prev, matchMinutes: Number(e.target.value) }))}
-                className="form-control-input w-full rounded-lg border border-[var(--line)] bg-white px-2 py-2.5 text-[0.92rem] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-              />
-            </label>
+          </div>
+          <div className="setup-grid col-span-full">
             <label className="block min-w-0">
               <span className="mb-1.5 block text-[0.92rem]">시작시간</span>
               <input
@@ -1504,39 +1437,50 @@ export function TournamentGenerator() {
                 className="form-control-input w-full rounded-lg border border-[var(--line)] bg-white px-2 py-2.5 text-[0.92rem]"
               />
             </label>
+            <label className="block min-w-0">
+              <span className="mb-1.5 block text-[0.92rem]">한 경기(분)</span>
+              <input
+                type="number"
+                min={10}
+                step={5}
+                required
+                value={input.matchMinutes}
+                onChange={(e) => setInput((prev) => ({ ...prev, matchMinutes: Number(e.target.value) }))}
+                className="form-control-input w-full rounded-lg border border-[var(--line)] bg-white px-2 py-2.5 text-[0.92rem] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              />
+            </label>
           </div>
+          {showFreeRoster && (needsFemale || needsMale) && (
+            <div className="setup-grid setup-grid--pair col-span-full">
+              {needsFemale && (
+                <NumberStepper
+                  label="여성 인원"
+                  value={input.femaleCount}
+                  min={0}
+                  highlighted={!!maxCourtsHint}
+                  onChange={handleFemaleCountChange}
+                />
+              )}
+              {needsMale && (
+                <NumberStepper
+                  label="남성 인원"
+                  value={input.maleCount}
+                  min={0}
+                  highlighted={!!maxCourtsHint}
+                  onChange={handleMaleCountChange}
+                />
+              )}
+            </div>
+          )}
           {maxCourtsHint && (
             <p className="court-capacity-hint col-span-full">{maxCourtsHint}</p>
           )}
           {showFreeRoster ? (
+            input.mode === "manual" &&
             (needsMale || needsFemale) && (
-              <div className="col-span-full flex flex-col gap-2">
-                <div className="grid grid-cols-2 gap-2 md:grid-cols-4 [&>*]:min-w-0">
-                  {needsFemale && (
-                    <NumberStepper
-                      label="여성 인원수"
-                      value={input.femaleCount}
-                      min={0}
-                      highlighted={!!maxCourtsHint}
-                      onChange={handleFemaleCountChange}
-                    />
-                  )}
-                  {needsMale && (
-                    <NumberStepper
-                      label="남성 인원수"
-                      value={input.maleCount}
-                      min={0}
-                      highlighted={!!maxCourtsHint}
-                      onChange={handleMaleCountChange}
-                    />
-                  )}
-                </div>
-                <p className="m-0 text-sm text-[var(--muted)]">
-                  대진 생성 후 선수등록에서 이름을 입력하세요.
-                  {input.mode === "manual" &&
-                    " 수동 모드는 빈 슬롯만 생성되며, 코트·시간을 탭해 선수를 배정합니다."}
-                </p>
-              </div>
+              <p className="col-span-full m-0 text-sm text-[var(--muted)]">
+                빈 대진표가 만들어지면 코트·시간을 눌러 선수를 배정하세요.
+              </p>
             )
           ) : showTeamRoster ? (
             <div className="col-span-full space-y-3">
@@ -1556,17 +1500,52 @@ export function TournamentGenerator() {
               />
               {input.mode === "team" ? (
                 <p className="m-0 text-sm text-[var(--muted)]">
-                  대진 생성 후 선수등록에서 선수 이름을 입력하세요. 팀 인원이 다르면 인원이 적은 팀
-                  선수에게 경기가 더 많이 배정될 수 있습니다.
+                  팀 인원이 다르면 인원이 적은 팀 선수에게 경기가 더 많이 배정될 수 있어요.
                 </p>
               ) : (
                 <p className="m-0 text-sm text-[var(--muted)]">
-                  대진 생성 후 선수등록에서 선수 이름을 입력하세요. 수동 모드는 빈 슬롯만 생성되며,
-                  코트·시간을 탭해 선수를 배정합니다.
+                  빈 대진표가 만들어지면 코트·시간을 눌러 선수를 배정하세요.
                 </p>
               )}
             </div>
           ) : null}
+
+          {input.mode !== "manual" && hasAllMatchTypes(input.types) && (
+            <div className="setup-grid setup-grid--pair col-span-full">
+              <NumberStepper
+                label="인당 최소 혼복"
+                value={input.mxdMin ?? null}
+                min={1}
+                emptyLabel="자동"
+                onChange={(mxdMin) =>
+                  setInput((prev) => ({
+                    ...prev,
+                    mxdMin,
+                    mxdMax:
+                      mxdMin !== null && prev.mxdMax != null && prev.mxdMax < mxdMin
+                        ? mxdMin
+                        : prev.mxdMax,
+                  }))
+                }
+              />
+              <NumberStepper
+                label="인당 최대 혼복"
+                value={input.mxdMax ?? null}
+                min={1}
+                emptyLabel="자동"
+                onChange={(mxdMax) =>
+                  setInput((prev) => ({
+                    ...prev,
+                    mxdMax,
+                    mxdMin:
+                      mxdMax !== null && prev.mxdMin != null && prev.mxdMin > mxdMax
+                        ? mxdMax
+                        : prev.mxdMin,
+                  }))
+                }
+              />
+            </div>
+          )}
 
           <div ref={actionBtnRef} className="action-btn-row col-span-full">
             <button
