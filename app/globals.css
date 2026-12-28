@@ -2073,3 +2073,58 @@ button.player-score-ranking__name:hover {
   display: flex;
   flex-wrap: wrap;
 }
+
+.install-steps {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.875rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.install-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.install-steps__icon {
+  display: flex;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--bg);
+}
+
+.install-steps__hint {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+/* 좁은 화면: 버튼 두 개가 있어도 제목이 단어 중간에서 끊기지 않게 */
+.app-title-text {
+  word-break: keep-all;
+}
+
+@media (max-width: 480px) {
+  .app-title-text {
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+
+  .feedback-btn {
+    padding-inline: 0.625rem;
+  }
+
+  .feedback-btn-icon {
+    display: none;
+  }
+}

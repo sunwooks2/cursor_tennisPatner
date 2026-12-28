@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { INSTALL_CAPTURE_SCRIPT, KAKAO_ESCAPE_SCRIPT } from "@/lib/install-app";
 import "./globals.css";
 
 const SITE_NAME = "Tennis 대진/점수계산기";
@@ -10,6 +11,8 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://cursor-tennis-patner.vercel.app"),
   title: TITLE,
   description: DESCRIPTION,
+  // 아이폰 홈 화면에 저장했을 때의 이름
+  appleWebApp: { capable: true, title: "테니스 대진표", statusBarStyle: "default" },
   openGraph: {
     title: TITLE,
     description: DESCRIPTION,
@@ -27,7 +30,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ko">
-      <body>{children}</body>
+      <body>
+        <script dangerouslySetInnerHTML={{ __html: KAKAO_ESCAPE_SCRIPT + INSTALL_CAPTURE_SCRIPT }} />
+        {children}
+      </body>
     </html>
   );
 }

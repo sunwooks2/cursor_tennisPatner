@@ -32,6 +32,7 @@ import { PlayerMatchCountSummary } from "@/components/player-match-count-summary
 import { PlayerDoubleFaultStats } from "@/components/player-double-fault-stats";
 import { PlayerScoreRanking } from "@/components/player-score-ranking";
 import { AllTitlesSheet } from "@/components/all-titles-sheet";
+import { InstallAppButton } from "@/components/install-app-button";
 import { MatchesCompleteDialog } from "@/components/matches-complete-dialog";
 import { PlayerTitleSection } from "@/components/player-title-section";
 import { PlayerTitleSheet } from "@/components/player-title-sheet";
@@ -1148,7 +1149,10 @@ export function TournamentGenerator() {
             </span>
             <span className="app-title-text">테니스 대진표 생성기</span>
           </h1>
-          <FeedbackButton />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <InstallAppButton />
+            <FeedbackButton />
+          </div>
         </div>
       </header>
 
