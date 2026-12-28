@@ -24,7 +24,8 @@ function sortByDoubleFaults(items: PlayerDoubleFaultTotal[]): PlayerDoubleFaultT
   return [...items].sort((a, b) => b.total - a.total || a.displayName.localeCompare(b.displayName, "ko"));
 }
 
-function buildPlayerTotals(
+/** 더블폴트가 있는 선수별 합계 */
+export function computePlayerDoubleFaults(
   schedule: ScheduleMatch[],
   matchScores: MatchScores
 ): Map<string, number> {
@@ -77,7 +78,7 @@ export function computeTeamDoubleFaultGroups(
   males: string[],
   teamInfo: TeamScheduleInfo
 ): TeamDoubleFaultGroup[] {
-  const totals = buildPlayerTotals(schedule, matchScores);
+  const totals = computePlayerDoubleFaults(schedule, matchScores);
 
   return [
     {
@@ -99,7 +100,7 @@ export function computeFreeDoubleFaultGroups(
   males: string[],
   females: string[]
 ): TeamDoubleFaultGroup {
-  const totals = buildPlayerTotals(schedule, matchScores);
+  const totals = computePlayerDoubleFaults(schedule, matchScores);
 
   return {
     teamName: "",

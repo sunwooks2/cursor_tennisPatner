@@ -34,6 +34,7 @@ import { PlayerScoreRanking } from "@/components/player-score-ranking";
 import { AllTitlesSheet } from "@/components/all-titles-sheet";
 import { BracketTitle } from "@/components/bracket-title";
 import { RecentBrackets } from "@/components/recent-brackets";
+import { ScoreMomentToast } from "@/components/score-moment-toast";
 import { InstallAppButton } from "@/components/install-app-button";
 import { MatchesCompleteDialog } from "@/components/matches-complete-dialog";
 import { PlayerTitleSection } from "@/components/player-title-section";
@@ -59,7 +60,7 @@ import { MatchScoreSheet, type ScoreEditorTarget } from "@/components/match-scor
 import { PlayerRegistrationSheet } from "@/components/player-registration-sheet";
 import { ManualMatchSheet, type ManualMatchTarget } from "@/components/manual-match-sheet";
 import { getScoreForSlot, ScheduleSlotCell } from "@/components/schedule-slot-cell";
-import { createEventId, makeMatchKey } from "@/lib/match-scores";
+import { createEventId, makeMatchKey, type MatchScores } from "@/lib/match-scores";
 import {
   areAllMatchesScored,
   computeFreeScoreRankingGroups,
@@ -100,6 +101,7 @@ import {
   type GenerationFeedbackType,
 } from "@/lib/generation-feedback";
 import { hasSeenCompletion, markCompletionSeen } from "@/lib/completion-notice";
+import { findScoreMoments, type ScoreMoment } from "@/lib/score-moments";
 import { normalizeBracketTitle } from "@/lib/bracket-title";
 import { detectInstallEnvironment } from "@/lib/install-app";
 import { describeInput, rememberBracket } from "@/lib/recent-brackets";
@@ -271,7 +273,7 @@ export function TournamentGenerator() {
     [triggerGenerationFeedback]
   );
 
-  const { scores: rawMatchScores, saving: scoreSaving, save: saveScore, clear: clearScore } =
+  const { scores: rawMatchScores, loaded: scoresLoaded, saving: scoreSaving, save: saveScore, clear: clearScore } =
     useMatchScores(eventId);
 
   // 화면에는 시간대 순서를 바꾼 대진·점수를 보여주고, 저장은 원래 시간 기준
@@ -1125,6 +1127,33 @@ export function TournamentGenerator() {
     setCompleteNoticeOpen(true);
   }, [eventId, allMatchesScored, editorOpen]);
 
+  // 새 점수가 들어오면(다른 사람이 입력한 경우 포함) 1등 교체 같은 소식을 잠깐 보여줌
+  const [scoreMoments, setScoreMoments] = useState<ScoreMoment[]>([]);
+  const momentBaseRef = useRef<{ eventId: string; scores: MatchScores } | null>(null);
+  useEffect(() => {
+    if (!eventId || !rawGenerated || !scoresLoaded) return;
+    const base = momentBaseRef.current;
+    if (base?.eventId !== eventId) {
+      momentBaseRef.current = { eventId, scores: rawMatchScores };
+      setScoreMoments([]);
+      return;
+    }
+    // 입력 중이거나 화면을 안 보고 있으면 기준을 그대로 두고, 돌아왔을 때 비교
+    if (editorOpen || document.visibilityState !== "visible") return;
+    momentBaseRef.current = { eventId, scores: rawMatchScores };
+    if (allMatchesScored) {
+      setScoreMoments([]);
+      return;
+    }
+    const found = findScoreMoments(rawGenerated, base.scores, rawMatchScores, {
+      allowTease: !hideTeaseTitles,
+    });
+    if (found.length === 0) return;
+    setScoreMoments(found);
+    trackEvent("경기 소식", { moments: found.map((m) => m.id.split("-")[0]).join(",") });
+  }, [eventId, rawGenerated, scoresLoaded, rawMatchScores, editorOpen, allMatchesScored, hideTeaseTitles]);
+  const closeScoreMoment = useCallback(() => setScoreMoments((prev) => prev.slice(1)), []);
+
   const closeCompleteNotice = useCallback(() => setCompleteNoticeOpen(false), []);
   const closeTitleSheet = useCallback(() => setTitlePlayer(null), []);
   const closeAllTitles = useCallback(() => setAllTitlesOpen(false), []);
@@ -1467,6 +1496,14 @@ export function TournamentGenerator() {
           </div>
         </form>
       </section>
+      )}
+
+      {scoreMoments.length > 0 && !editorOpen && (
+        <ScoreMomentToast
+          key={scoreMoments[0].id}
+          moment={scoreMoments[0]}
+          onClose={closeScoreMoment}
+        />
       )}
 
       {generationToast && (

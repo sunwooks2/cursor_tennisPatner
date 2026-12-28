@@ -14,6 +14,8 @@ function sleep(ms: number): Promise<void> {
 
 export function useMatchScores(eventId: string | null) {
   const [scores, setScores] = useState<MatchScores>({});
+  /** 점수를 한 번이라도 받아온 이벤트 (처음 받은 점수를 새 소식으로 알리지 않도록 구분) */
+  const [loadedEventId, setLoadedEventId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const isMutatingRef = useRef(false);
 
@@ -23,6 +25,7 @@ export function useMatchScores(eventId: string | null) {
       const next = await fetchMatchScores(eventId);
       if (isMutatingRef.current) return;
       setScores(next);
+      setLoadedEventId(eventId);
     } catch {
       // 조용히 유지 — 시트 미설정·네트워크 오류 시 기존 화면 유지
     }
@@ -111,5 +114,5 @@ export function useMatchScores(eventId: string | null) {
     [eventId, verifyScoreRemoved]
   );
 
-  return { scores, saving, save, clear, refresh };
+  return { scores, loaded: !!eventId && loadedEventId === eventId, saving, save, clear, refresh };
 }
