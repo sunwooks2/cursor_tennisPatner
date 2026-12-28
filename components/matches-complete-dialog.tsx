@@ -6,12 +6,15 @@ interface MatchesCompleteDialogProps {
   onClose: () => void;
   onShowRanking: () => void;
   onShowTitles: () => void;
+  /** 선수를 고른 기기면 그 사람 카드를 바로 보여줌 */
+  myName?: string | null;
 }
 
 export function MatchesCompleteDialog({
   onClose,
   onShowRanking,
   onShowTitles,
+  myName = null,
 }: MatchesCompleteDialogProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -44,7 +47,7 @@ export function MatchesCompleteDialog({
           </button>
         </div>
         <p className="m-0 mt-1 text-sm leading-relaxed text-[var(--text)]">
-          최종 순위가 나왔어요. 당신의 결과 카드도 확인해보세요!
+          최종 순위가 나왔어요. {myName ? `${myName}님의` : "당신의"} 결과 카드도 확인해보세요!
         </p>
         <div className="score-sheet-actions mt-4">
           <button
@@ -59,7 +62,7 @@ export function MatchesCompleteDialog({
             className="score-sheet-action-btn score-sheet-action-btn--primary"
             onClick={onShowTitles}
           >
-            결과 카드 보기
+            {myName ? "내 결과 카드 보기" : "결과 카드 보기"}
           </button>
         </div>
       </div>

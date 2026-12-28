@@ -216,6 +216,21 @@ const MORE_COLOR_OF: Record<string, keyof typeof PALETTES> = {
   mic: "yellow", celebrity: "plum", door: "sky", openrun: "blue",
 };
 
+/** "선수이신가요?" 창의 그림 (viewBox 270×220) */
+export const PLAYER_SHEET_ART = {
+  hello:
+    racket(222, 74, 24, "#ff6b57") + line("M178 128q18 4 24-14", 9) + line("M78 136Q52 134 42 108", 9) + line("M22 98q-6-12 2-22M34 86q-4-10 2-18", 5) +
+    ball(128, 128, 60) + face("open", 128, 130) + shape("M74 100q6-46 54-46t54 46q-54-20-108 0Z", "#3569d4") + shape("M170 92q34-2 42 14-24 6-42-4Z", "#3569d4") + dot(128, 54, 7, "#fff"),
+  me: ball(135, 118, 62) + face("wink", 135, 118) + crown(135, 66, 0.8) + star(48, 84, 17) + star(222, 84, 17) + star(210, 164, 11, "#fff") + star(58, 160, 11, "#fff"),
+  passerby:
+    line("M112 172l-14 26h-14M156 172l20 22 12-8", 9) + ball(135, 118, 58) + dot(118, 112, 6) + dot(156, 112, 6) + line("M126 128q11 12 22 0", 5) +
+    `<ellipse cx="135" cy="72" rx="62" ry="13" fill="#ffd23e" ${S}/>` + shape("M100 70q2-40 35-40t35 40q-35 10-70 0Z", "#ffd23e") + line("M101 62q34 10 68 0", 8, "#e2432e") + line("M30 112h30M22 138h32M34 164h26", 6) + label(222, 84, 44, "♪"),
+};
+
+const FACES: Mood[] = ["happy", "open", "wink", "cool", "sleepy", "flat"];
+/** 이름 옆에 붙는 작은 공 얼굴 (viewBox 67 50 136 136) */
+export const getBallFace = (index: number): string => ball(135, 118, 62) + face(FACES[index % FACES.length], 135, 118);
+
 export function getTitleArt(id: string): { svg: string; background: string; color: string } {
   const [background, color] = PALETTES[COLOR_OF[id] ?? MORE_COLOR_OF[id] ?? "sky"];
   return { svg: ART[id] ?? MORE_ART[id] ?? ball() + face("happy"), background, color };

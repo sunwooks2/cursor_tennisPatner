@@ -34,6 +34,7 @@ import { AllTitlesSheet } from "@/components/all-titles-sheet";
 import { BracketTitle } from "@/components/bracket-title";
 import { RECENT_HASH, RecentBrackets } from "@/components/recent-brackets";
 import { ScoreMomentToast } from "@/components/score-moment-toast";
+import { MyPlayerSheet } from "@/components/my-player-sheet";
 import { InstallAppButton } from "@/components/install-app-button";
 import { MatchesCompleteDialog } from "@/components/matches-complete-dialog";
 import { PlayerTitleSection } from "@/components/player-title-section";
@@ -100,6 +101,7 @@ import {
   type GenerationFeedbackType,
 } from "@/lib/generation-feedback";
 import { hasSeenCompletion, markCompletionSeen } from "@/lib/completion-notice";
+import { GUEST, findMyMoments, findMyNextMatch, readLastName, readMyPlayer, saveMyPlayer } from "@/lib/my-player";
 import { findScoreMoments, type ScoreMoment } from "@/lib/score-moments";
 import { normalizeBracketTitle } from "@/lib/bracket-title";
 import { detectInstallEnvironment } from "@/lib/install-app";
@@ -181,6 +183,9 @@ export function TournamentGenerator() {
   const completionShownRef = useRef<string | null>(null);
   const [courtFilter, setCourtFilter] = useState<CourtFilter>("ALL");
   const [highlightedPlayer, setHighlightedPlayer] = useState<string | null>(null);
+  /** 이 기기에서 고른 선수. 게스트는 GUEST, 고른 적 없으면 null */
+  const [myChoice, setMyChoice] = useState<{ eventId: string; player: string | null } | null>(null);
+  const [mySheetOpen, setMySheetOpen] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isExcelExporting, setIsExcelExporting] = useState(false);
@@ -1117,7 +1122,67 @@ export function TournamentGenerator() {
       : player;
 
   // 마지막 점수가 들어오면(다른 사람이 입력한 경우 포함) 기기마다 한 번 알림
-  const editorOpen = !!scoreEditor || !!manualEditor || registrationOpen;
+  const editorOpen = !!scoreEditor || !!manualEditor || registrationOpen || mySheetOpen;
+
+  const isScheduleViewMode =
+    searchParams.has("seed") ||
+    (searchParams.get("mode") === "manual" && searchParams.has("eid"));
+
+  // 공유받은 대진에서 내가 누구인지 (이 기기에만 저장)
+  const chosen = myChoice && myChoice.eventId === eventId ? myChoice.player : null;
+  const me =
+    isScheduleViewMode && chosen && generated && [...generated.males, ...generated.females].includes(chosen)
+      ? chosen
+      : null;
+  const lastName = useMemo(() => (mySheetOpen ? readLastName() : null), [mySheetOpen]);
+  const mySuggestion = useMemo(() => {
+    if (!mySheetOpen || !generated || !lastName || me) return null;
+    const found = [...generated.males, ...generated.females].filter((p) => getTitleDisplayName(p) === lastName);
+    return found.length === 1 ? { player: found[0], name: lastName } : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 이름 표시는 generated에서만 나옴
+  }, [mySheetOpen, generated, lastName, me]);
+
+  useEffect(() => {
+    if (eventId) setMyChoice({ eventId, player: readMyPlayer(eventId) });
+  }, [eventId]);
+
+  // 처음 연 대진이면 한 번 물어봄. 고른 이름이 명단에서 사라졌을 때(이름 변경)도 다시 물어봄
+  const hasNamedPlayers = useMemo(() => describeInput(input).names.length > 0, [input]);
+  const shouldAskPlayer =
+    isScheduleViewMode &&
+    initialized &&
+    !!generated &&
+    scoresLoaded &&
+    myChoice?.eventId === eventId &&
+    chosen !== GUEST &&
+    !me &&
+    hasNamedPlayers &&
+    !allMatchesScored;
+  const askedPlayerRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!shouldAskPlayer || !eventId || askedPlayerRef.current === eventId) return;
+    // 카카오톡은 곧 기본 브라우저로 넘어가므로 거기서 물어봄
+    if (detectInstallEnvironment().startsWith("kakao")) return;
+    const timer = window.setInterval(() => {
+      // 다른 창이 떠 있으면 닫힐 때까지 기다림
+      if (document.querySelector('[role="dialog"]')) return;
+      window.clearInterval(timer);
+      askedPlayerRef.current = eventId;
+      setMySheetOpen(true);
+    }, 700);
+    return () => window.clearInterval(timer);
+  }, [shouldAskPlayer, eventId]);
+
+  const chooseMyPlayer = (player: string, name: string) => {
+    if (!eventId) return;
+    saveMyPlayer(eventId, player, name);
+    setMyChoice({ eventId, player });
+    setMySheetOpen(false);
+    setHighlightedPlayer(null);
+    trackEvent(player === GUEST ? "게스트 선택" : "선수 선택");
+  };
+  const closeMySheet = useCallback(() => setMySheetOpen(false), []);
+  const myNext = me && generated ? findMyNextMatch(generated, matchScores, me) : null;
   useEffect(() => {
     if (!eventId || !allMatchesScored || editorOpen) return;
     if (completionShownRef.current === eventId || hasSeenCompletion(eventId)) return;
@@ -1144,13 +1209,24 @@ export function TournamentGenerator() {
       setScoreMoments([]);
       return;
     }
-    const found = findScoreMoments(rawGenerated, base.scores, rawMatchScores, {
+    // 내 차례는 화면에 보이는(순서를 바꾼) 대진 기준으로 셈
+    const mine = me
+      ? findMyMoments(
+          applySlotOrder(rawGenerated, rawMatchScores, slotOrder).generated,
+          applySlotOrder(rawGenerated, base.scores, slotOrder).scores,
+          applySlotOrder(rawGenerated, rawMatchScores, slotOrder).scores,
+          me
+        )
+      : [];
+    const everyone = findScoreMoments(rawGenerated, base.scores, rawMatchScores, {
       allowTease: !hideTeaseTitles,
     });
+    // 내 소식을 먼저 보여주고 전체 소식은 하나만 곁들임
+    const found = mine.length > 0 ? [...mine, ...everyone.slice(0, 1)].slice(0, 3) : everyone;
     if (found.length === 0) return;
     setScoreMoments(found);
     trackEvent("경기 소식", { moments: found.map((m) => m.id.split("-")[0]).join(",") });
-  }, [eventId, rawGenerated, scoresLoaded, rawMatchScores, editorOpen, allMatchesScored, hideTeaseTitles]);
+  }, [eventId, rawGenerated, scoresLoaded, rawMatchScores, editorOpen, allMatchesScored, hideTeaseTitles, me, slotOrder]);
   const closeScoreMoment = useCallback(() => setScoreMoments((prev) => prev.slice(1)), []);
 
   const closeCompleteNotice = useCallback(() => setCompleteNoticeOpen(false), []);
@@ -1176,10 +1252,6 @@ export function TournamentGenerator() {
 
   const showDoubleFaultStats =
     doubleFaultGroups.length > 0 && hasDoubleFaultEntries(doubleFaultGroups);
-
-  const isScheduleViewMode =
-    searchParams.has("seed") ||
-    (searchParams.get("mode") === "manual" && searchParams.has("eid"));
 
   /** 이 기기의 "최근 본 대진"에 넣음 */
   const rememberCurrentBracket = () => {
@@ -1497,6 +1569,17 @@ export function TournamentGenerator() {
       </section>
       )}
 
+      {mySheetOpen && generated && (
+        <MyPlayerSheet
+          generated={generated}
+          suggestion={mySuggestion}
+          selected={me}
+          onSelect={chooseMyPlayer}
+          onGuest={() => chooseMyPlayer(GUEST, "")}
+          onClose={closeMySheet}
+        />
+      )}
+
       {scoreMoments.length > 0 && !editorOpen && (
         <ScoreMomentToast
           key={scoreMoments[0].id}
@@ -1607,6 +1690,39 @@ export function TournamentGenerator() {
                 </button>
               )}
             </div>
+            {isScheduleViewMode && (
+              <div className="my-player-bar export-exclude">
+                {me ? (
+                  <>
+                    <p>
+                      <strong>{getTitleDisplayName(me)}님</strong>
+                      <button type="button" className="my-player-bar__change" onClick={() => setMySheetOpen(true)}>
+                        변경
+                      </button>
+                      <br />
+                      {myNext
+                        ? `${myNext.slotsAhead === 0 ? "지금 차례" : "다음 경기"} ${myNext.time} 코트${myNext.court} · ${getTitleDisplayName(myNext.partner)}님과`
+                        : "오늘 경기를 모두 마쳤어요."}
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-compact"
+                      aria-pressed={highlightedPlayer === me}
+                      onClick={() => setHighlightedPlayer((prev) => (prev === me ? null : me))}
+                    >
+                      {highlightedPlayer === me ? "전체 보기" : "내 경기만"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p>내 이름을 고르면 차례를 알려드려요.</p>
+                    <button type="button" className="btn btn-ghost btn-compact" onClick={() => setMySheetOpen(true)}>
+                      이름 고르기
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
             <PlayerHighlightChips
               players={highlightPlayers}
               selectedPlayer={highlightedPlayer}
@@ -2014,7 +2130,12 @@ export function TournamentGenerator() {
         <MatchesCompleteDialog
           onClose={closeCompleteNotice}
           onShowRanking={() => showResultSection("score-ranking")}
-          onShowTitles={() => showResultSection("player-titles")}
+          onShowTitles={() => {
+            if (!me) return showResultSection("player-titles");
+            setCompleteNoticeOpen(false);
+            setTitlePlayer(me);
+          }}
+          myName={me ? getTitleDisplayName(me) : null}
         />
       )}
 

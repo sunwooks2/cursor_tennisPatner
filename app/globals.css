@@ -2296,3 +2296,173 @@ button.player-score-ranking__name:hover {
 .action-btn-row:has(.schedule-export-actions--share-only) {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+
+.my-player-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  border-radius: 0.625rem;
+  background: var(--highlight);
+  padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+}
+
+.my-player-bar p {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+
+.my-player-bar .btn {
+  flex-shrink: 0;
+}
+
+.my-player-bar .my-player-bar__change {
+  border: 0;
+  background: none;
+  padding: 0.25rem 0.5rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.my-player-sheet {
+  overflow: hidden;
+  padding-top: 0;
+  word-break: keep-all;
+}
+
+.my-player-sheet__hero {
+  display: flex;
+  height: 8.25rem;
+  align-items: flex-end;
+  justify-content: center;
+  margin: 0 -1rem 0.75rem;
+  border-bottom: 4px solid #182433;
+  /* 코트 느낌의 배경: 하늘 + 초록 바닥 + 흰 선 */
+  background: linear-gradient(#9fd8ff 0 68%, #fff 68% 71%, #4fb286 71%);
+}
+
+.my-player-sheet__hero svg {
+  width: 10rem;
+  height: 8.1rem;
+  overflow: visible;
+  transform-origin: 50% 100%;
+  animation: my-player-bounce 0.7s ease-out;
+}
+
+.my-player-list {
+  display: grid;
+  max-height: 38dvh;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  overflow-y: auto;
+}
+
+.my-player-list > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
+  gap: 0.5rem;
+}
+
+.my-player-list__label {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.my-player-list button {
+  display: flex;
+  min-width: 0;
+  min-height: 3rem;
+  align-items: center;
+  gap: 0.375rem;
+  border: 2px solid transparent;
+  border-radius: 0.875rem;
+  padding: 0.375rem 0.5rem;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.my-player-list__first button {
+  background: #e3f3ff;
+}
+
+.my-player-list__second button {
+  background: #ffe8f1;
+}
+
+.my-player-list button:active {
+  transform: scale(0.95);
+}
+
+.my-player-list button svg {
+  width: 2rem;
+  height: 2rem;
+  flex-shrink: 0;
+}
+
+.my-player-list button span {
+  min-width: 0;
+  line-height: 1.25;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.my-player-list button[aria-pressed="true"] {
+  border-color: #182433;
+  background: var(--primary);
+}
+
+.my-player-sheet__passerby {
+  gap: 0.5rem;
+  border-style: dashed;
+  background: #fff8df;
+}
+
+.my-player-sheet__passerby svg {
+  width: 3rem;
+  height: 2.45rem;
+  margin: -0.375rem 0;
+  flex-shrink: 0;
+}
+
+/* 키가 작은 화면에서는 그림을 줄여 이름 목록 자리를 확보 */
+@media (max-height: 640px) {
+  .my-player-sheet__hero {
+    height: 5.25rem;
+  }
+
+  .my-player-sheet__hero svg {
+    width: 6.5rem;
+    height: 5.2rem;
+  }
+}
+
+@keyframes my-player-bounce {
+  0% {
+    transform: translateY(70%) scale(0.9);
+  }
+
+  55% {
+    transform: translateY(-9%) scale(1.03, 0.98);
+  }
+
+  75% {
+    transform: translateY(0) scale(1.05, 0.93);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .my-player-sheet__hero svg {
+    animation: none;
+  }
+}

@@ -28,7 +28,7 @@ function chipClass(active: boolean): string {
   }`;
 }
 
-function buildGroups(
+export function buildPlayerGroups(
   players: string[],
   mode: ScheduleMode,
   teamInfo?: TeamScheduleInfo,
@@ -85,7 +85,7 @@ export function PlayerHighlightChips({
 }: PlayerHighlightChipsProps) {
   if (!players.length) return null;
 
-  const groups = buildGroups(players, mode, teamInfo, males);
+  const groups = buildPlayerGroups(players, mode, teamInfo, males);
 
   return (
     <div className="export-exclude player-highlight-chips mb-3">
