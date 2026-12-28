@@ -2022,6 +2022,18 @@ button.player-score-ranking__name:hover {
   font-size: 33px;
 }
 
+/* 왜 이 카드를 받았는지 한눈에 보이게 강조 */
+.title-card .title-card__fact {
+  align-self: flex-start;
+  margin-top: 10px;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.4;
+}
+
 .title-card .title-card__text {
   margin-top: 8px;
   font-size: 15.5px;

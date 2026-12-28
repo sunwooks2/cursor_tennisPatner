@@ -20,11 +20,10 @@ export function PlayerTitleCard({
       <p className={`title-card__title ${title.title.length > 7 ? "title-card__title--long" : ""}`}>
         {title.title}
       </p>
-      <p className="title-card__text">
-        {title.fact}
-        <br />
-        {title.joke}
+      <p className="title-card__fact" style={{ background: color, color: background }}>
+        {title.fact.replace(/\.$/, "")}
       </p>
+      <p className="title-card__text">{title.joke}</p>
       <p className="title-card__footer">
         <span>{title.matches}경기 출전</span>
         <span>Tennis 대진/점수계산기</span>

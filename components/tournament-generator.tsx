@@ -1093,9 +1093,10 @@ export function TournamentGenerator() {
         ? computePlayerTitles(generated.schedule, matchScores, {
             matchMinutes: input.matchMinutes,
             allowTease: !hideTeaseTitles,
+            eventKey: eventId ?? "",
           })
         : null,
-    [generated, matchScores, allMatchesScored, input.matchMinutes, hideTeaseTitles]
+    [generated, matchScores, allMatchesScored, input.matchMinutes, hideTeaseTitles, eventId]
   );
   const selectedTitle = titlePlayer ? playerTitles?.get(titlePlayer) : undefined;
   const titleList = useMemo(
