@@ -1149,6 +1149,8 @@ export function TournamentGenerator() {
 
   // 처음 연 대진이면 한 번 물어봄. 고른 이름이 명단에서 사라졌을 때(이름 변경)도 다시 물어봄
   const hasNamedPlayers = useMemo(() => describeInput(input).names.length > 0, [input]);
+  /** 막 만든 대진에 아직 이름이 없으면 선수등록으로 안내 */
+  const suggestRegistration = !isScheduleViewMode && !!generated && !!eventId && !hasNamedPlayers;
   const shouldAskPlayer =
     isScheduleViewMode &&
     initialized &&
@@ -1691,7 +1693,8 @@ export function TournamentGenerator() {
               {eventId && (
                 <button
                   type="button"
-                  className="btn btn-primary btn-compact shrink-0"
+                  className={`btn btn-primary btn-compact shrink-0 ${suggestRegistration ? "register-highlight" : ""}`}
+                  aria-describedby={suggestRegistration ? "register-hint" : undefined}
                   onClick={() => {
                     trackEvent("선수등록");
                     setRegistrationOpen(true);
@@ -1701,6 +1704,13 @@ export function TournamentGenerator() {
                 </button>
               )}
             </div>
+            {suggestRegistration && (
+              <p id="register-hint" className="register-hint export-exclude">
+                {input.mode === "manual"
+                  ? "선수등록을 먼저 하면 이름을 골라 배정할 수 있어요!"
+                  : "대진이 마음에 들면 선수등록을 해주세요!"}
+              </p>
+            )}
             {isScheduleViewMode && (
               <div className="my-player-bar export-exclude">
                 {me ? (
