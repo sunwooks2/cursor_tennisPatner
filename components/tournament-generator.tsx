@@ -34,7 +34,7 @@ import { AllTitlesSheet } from "@/components/all-titles-sheet";
 import { BracketTitle } from "@/components/bracket-title";
 import { MatchRequestBanner } from "@/components/match-request";
 import { RECENT_HASH, RecentBrackets } from "@/components/recent-brackets";
-import { mixMoments, ScoreMomentToasts, type QueuedMoment } from "@/components/score-moment-toast";
+import { ScoreMomentToasts, type QueuedMoment } from "@/components/score-moment-toast";
 import { MyPlayerSheet } from "@/components/my-player-sheet";
 import { TUTORIAL_HASH, TutorialButton } from "@/components/tutorial";
 import { NextStepHint } from "@/components/next-step-hint";
@@ -1397,7 +1397,8 @@ export function TournamentGenerator() {
     const everyone = findScoreMoments(rawGenerated, base.scores, rawMatchScores, {
       allowTease: !hideTeaseTitles,
     });
-    const found = mixMoments(mine, everyone);
+    // 내 소식을 먼저 다 보여준 다음 전체 소식을 보여줌
+    const found = [...mine, ...everyone];
     if (found.length === 0) return;
     // 점수를 연달아 넣어도 아직 못 본 소식이 사라지지 않게 뒤에 이어 붙임
     momentBatchRef.current += 1;

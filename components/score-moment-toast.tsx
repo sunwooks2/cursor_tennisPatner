@@ -6,21 +6,11 @@ import { getTitleArt } from "@/lib/title-art";
 
 const SHOW_MS = 4_000;
 
-/** 한 번에 보여주는 개수. 내 소식과 전체 소식이 함께 보임 */
+/** 한 번에 보여주는 개수 */
 const VISIBLE_COUNT = 2;
 
 export interface QueuedMoment extends ScoreMoment {
   key: string;
-}
-
-/** 내 소식과 전체 소식을 번갈아 섞어, 먼저 뜨는 두 개에 둘 다 들어가게 함 */
-export function mixMoments(mine: ScoreMoment[], everyone: ScoreMoment[]): ScoreMoment[] {
-  const mixed: ScoreMoment[] = [];
-  for (let i = 0; i < Math.max(mine.length, everyone.length); i += 1) {
-    if (mine[i]) mixed.push(mine[i]);
-    if (everyone[i]) mixed.push(everyone[i]);
-  }
-  return mixed;
 }
 
 /** 화면 위쪽에 잠깐 나왔다 사라지는 경기 소식 */
