@@ -10,7 +10,6 @@ import {
   useRef,
   useState,
 } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   generateSchedule,
@@ -1542,9 +1541,9 @@ export function TournamentGenerator() {
             >
               다시 시도
             </button>
-            <Link href="/" className="btn btn-ghost inline-flex">
+            <a href="/" className="btn btn-ghost inline-flex">
               나도 생성하기
-            </Link>
+            </a>
           </div>
         </section>
       )}
@@ -1561,13 +1560,14 @@ export function TournamentGenerator() {
             isExcelExporting={isExcelExporting}
             isPrintExporting={isPrintExporting}
           />
-          <Link
+          {/* 보던 대진의 선수·이벤트가 남지 않도록 페이지를 새로 엶 */}
+          <a
             href="/"
             className="btn btn-primary schedule-view-toolbar__create"
             onClick={() => trackEvent("나도 생성하기")}
           >
             나도 생성하기
-          </Link>
+          </a>
         </section>
       )}
 
