@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { ClubFace } from "@/components/club/club-face";
-import { buildNameIndex, nameKey, type ClubPlayer, type Gender } from "@/lib/club";
-import { fetchClubPlayers, readKnownClubs, rememberClub, type KnownClub } from "@/lib/club-api";
+import { CLUB_NAME, buildNameIndex, nameKey, type ClubPlayer, type Gender } from "@/lib/club";
+import { fetchClubPlayers, readPin } from "@/lib/club-api";
 import {
   applyRegistrationFields,
   buildRegistrationFields,
@@ -16,11 +16,11 @@ interface PlayerRegistrationSheetProps {
   input: ScheduleInput;
   saving: boolean;
   onClose: () => void;
-  /** clubId가 있으면 이 대진을 그 클럽 기록에 쌓음 */
-  onSave: (nextInput: ScheduleInput, clubId: string | null) => Promise<void>;
+  /** link가 true면 이 대진을 멤버 기록에 쌓음 */
+  onSave: (nextInput: ScheduleInput, link: boolean) => Promise<void>;
 }
 
-/** 이만큼 등록 선수가 있으면 우리 클럽 모임으로 보고 기록 쌓기를 켜 둠 */
+/** 이만큼 멤버가 있으면 멤버 모임으로 보고 기록 쌓기를 켜 둠 */
 export const MIN_CLUB_PLAYERS = 4;
 
 /** 칸 id: free-m-0, teamA-f-1 */
@@ -40,23 +40,22 @@ export function PlayerRegistrationSheet({
 }: PlayerRegistrationSheetProps) {
   const [fields, setFields] = useState<RegistrationField[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [club, setClub] = useState<KnownClub | null>(null);
+  const [members, setMembers] = useState<ClubPlayer[]>([]);
   /** 직접 켜거나 껐으면 그 값, 아니면 등록 선수 수로 정함 */
   const [linkChoice, setLinkChoice] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    const known = readKnownClubs()[0] ?? null;
-    setClub(known);
     setLinkChoice(null);
-    if (!known) return;
+    // 기록을 바꿀 수 있는 기기에서만 멤버 고르기를 보여줌
+    if (!readPin()) {
+      setMembers([]);
+      return;
+    }
     let cancelled = false;
-    // 다른 기기에서 새로 등록한 선수도 보이게 함
-    fetchClubPlayers(known.id).then(
+    fetchClubPlayers().then(
       (latest) => {
-        if (cancelled) return;
-        rememberClub(latest);
-        setClub(latest);
+        if (!cancelled) setMembers(latest.players);
       },
       () => {}
     );
@@ -74,20 +73,20 @@ export function PlayerRegistrationSheet({
   if (!open) return null;
 
   const linked =
-    club !== null && (linkChoice ?? countClubPlayers(fields, club.players) >= MIN_CLUB_PLAYERS);
+    members.length > 0 && (linkChoice ?? countClubPlayers(fields, members) >= MIN_CLUB_PLAYERS);
 
   const setValue = (id: string, value: string) =>
     setFields((prev) => prev.map((item) => (item.id === id ? { ...item, value } : item)));
   const fieldOf = (player: ClubPlayer) =>
     fields.find((f) => f.value.trim() === player.name && genderOf(f) === player.gender);
   const emptyFor = (gender: Gender) => fields.find((f) => !f.value.trim() && genderOf(f) === gender);
-  const pickable = club?.players.filter((p) => fields.some((f) => genderOf(f) === p.gender)) ?? [];
+  const pickable = members.filter((p) => fields.some((f) => genderOf(f) === p.gender));
 
   const handleSave = async () => {
     setError(null);
     try {
       const nextInput = applyRegistrationFields(input, fields);
-      await onSave(nextInput, linked && club ? club.id : null);
+      await onSave(nextInput, linked);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "저장에 실패했습니다.");
@@ -114,9 +113,9 @@ export function PlayerRegistrationSheet({
           슬롯 번호 옆에 실제 이름을 입력하세요. 저장하면 대진표에 반영됩니다.
         </p>
 
-        {club && pickable.length > 0 && (
+        {pickable.length > 0 && (
           <div className="club-pick">
-            <p>{club.name} 선수를 눌러 빈칸을 채워보세요</p>
+            <p>{CLUB_NAME}를 눌러 빈칸을 채워보세요</p>
             <div className="club-pick__chips">
               {pickable.map((player) => {
                 const field = fieldOf(player);
@@ -137,7 +136,7 @@ export function PlayerRegistrationSheet({
             </div>
             <label>
               <input type="checkbox" checked={linked} onChange={(e) => setLinkChoice(e.target.checked)} />
-              이 대진을 클럽 기록에 쌓기
+              이 대진을 멤버 기록에 쌓기
             </label>
           </div>
         )}

@@ -58,7 +58,7 @@ export function RegisterPlayersSheet({ club, onSave, onClose }: { club: Club; on
 
   return (
     <ClubSheet
-      title="선수 등록"
+      title="선수 추가"
       description="띄어쓰기나 쉼표로 나눠 한 번에 적어주세요."
       busy={busy}
       error={error}
@@ -81,7 +81,7 @@ export function RegisterPlayersSheet({ club, onSave, onClose }: { club: Club; on
           disabled={busy || fresh.length === 0}
           className="score-sheet-action-btn score-sheet-action-btn--primary"
         >
-          {busy ? "저장 중" : fresh.length > 0 ? `${fresh.length}명 등록하기` : "등록하기"}
+          {busy ? "저장 중" : fresh.length > 0 ? `${fresh.length}명 추가하기` : "추가하기"}
         </button>
       </form>
     </ClubSheet>
@@ -163,12 +163,12 @@ export function EditPlayerSheet({
           disabled={busy}
           className="club-text-btn club-text-btn--danger"
           onClick={() => {
-            if (window.confirm(`${player.name} 선수를 클럽에서 뺄까요? 경기 기록은 남아 있어 다시 등록하면 돌아와요.`)) {
+            if (window.confirm(`${player.name} 선수를 멤버에서 뺄까요? 경기 기록은 남아 있어 다시 추가하면 돌아와요.`)) {
               void run([{ type: "removePlayer", id: player.id }], onRemoved);
             }
           }}
         >
-          클럽에서 빼기
+          멤버에서 빼기
         </button>
       </form>
     </ClubSheet>

@@ -3,19 +3,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ClubFace } from "@/components/club/club-face";
 import { ImportSheet, UnknownNamesSheet } from "@/components/club/import-sheet";
+import { PinSheet } from "@/components/club/pin-sheet";
 import { EditPlayerSheet, RegisterPlayersSheet } from "@/components/club/player-sheets";
 import { ChemistryView, PlayerView, RecentOutcomes } from "@/components/club/player-view";
-import { isClubId, type Club, type ClubEvent, type ClubOp, type ClubResults } from "@/lib/club";
+import { CLUB_NAME, type Club, type ClubEvent, type ClubOp, type ClubResults } from "@/lib/club";
 import {
   fetchClub,
-  forgetClub,
+  forgetPin,
   readClubCache,
-  readKnownClubs,
-  rememberClub,
+  readPin,
   saveClubResults,
   updateClub,
   writeClubCache,
-  type KnownClub,
 } from "@/lib/club-api";
 import { isSettled, loadEventResult, needsRefresh } from "@/lib/club-event";
 import { MIN_RANKED, computeClubStats, winRate } from "@/lib/club-stats";
@@ -42,7 +41,7 @@ function useClubRoute() {
   return route;
 }
 
-export function ClubPage({ id }: { id: string }) {
+export function ClubPage() {
   const [club, setClub] = useState<Club | null>(null);
   const [results, setResults] = useState<ClubResults>({});
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -50,7 +49,10 @@ export function ClubPage({ id }: { id: string }) {
   const [failedEvents, setFailedEvents] = useState<string[]>([]);
   const [sheet, setSheet] = useState<SheetName | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [otherClubs, setOtherClubs] = useState<KnownClub[]>([]);
+  /** 비밀번호를 입력한 기기에서만 고칠 수 있음 */
+  const [unlocked, setUnlocked] = useState(false);
+  /** 비밀번호를 맞히면 이어서 열 창 */
+  const [pendingSheet, setPendingSheet] = useState<SheetName | null>(null);
   const route = useClubRoute();
   const resultsRef = useRef(results);
   resultsRef.current = results;
@@ -87,47 +89,39 @@ export function ClubPage({ id }: { id: string }) {
       await Promise.all([work(), work()]);
       setFailedEvents(failed);
       // 저장이 실패해도 화면은 최신이고, 다음에 열 때 다시 저장함
-      if (Object.keys(changed).length > 0) await saveClubResults(id, changed).catch(() => {});
+      if (readPin() && Object.keys(changed).length > 0) await saveClubResults(changed).catch(() => {});
     },
-    [id, mergeResults]
+    [mergeResults]
   );
 
   const load = useCallback(async () => {
-    if (!isClubId(id)) {
-      setLoadError("클럽 링크가 올바르지 않아요.");
-      return;
-    }
     setLoadError(null);
     setRefreshing(true);
-    const cached = readClubCache(id);
+    const cached = readClubCache();
     if (cached) {
       setClub(cached.club);
       mergeResults(cached.results);
     }
     try {
-      const data = await fetchClub(id);
+      const data = await fetchClub();
       setClub(data.club);
       mergeResults(data.results);
-      rememberClub(data.club);
-      setOtherClubs(readKnownClubs().filter((c) => c.id !== id));
       await refreshEvents(data.club.events.filter((event) => needsRefresh(event, data.results[event.eid])));
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "클럽 기록을 불러오지 못했어요.");
+      setLoadError(error instanceof Error ? error.message : "멤버 기록을 불러오지 못했어요.");
     } finally {
       setRefreshing(false);
     }
-  }, [id, mergeResults, refreshEvents]);
+  }, [mergeResults, refreshEvents]);
 
   useEffect(() => {
-    trackEvent("클럽 보기");
+    trackEvent("멤버 보기");
+    setUnlocked(readPin() !== null);
     void load();
   }, [load]);
 
   useEffect(() => {
-    if (club) {
-      writeClubCache(club, results);
-      document.title = club.name;
-    }
+    if (club) writeClubCache(club, results);
   }, [club, results]);
 
   const stats = useMemo(
@@ -137,9 +131,12 @@ export function ClubPage({ id }: { id: string }) {
 
   const save = async (ops: ClubOp[]) => {
     if (ops.length === 0) return;
-    const saved = await updateClub(id, ops);
-    setClub(saved);
-    rememberClub(saved);
+    setClub(await updateClub(ops));
+  };
+
+  const openSheet = (name: SheetName) => {
+    if (unlocked) setSheet(name);
+    else setPendingSheet(name);
   };
 
   if (!club || !stats) {
@@ -157,7 +154,7 @@ export function ClubPage({ id }: { id: string }) {
         ) : (
           <section className="club-empty-small" role="status">
             <ClubFace face={1} className="club-bounce" />
-            <p>선수들 부르는 중</p>
+            <p>멤버들 부르는 중</p>
           </section>
         )}
       </main>
@@ -170,14 +167,14 @@ export function ClubPage({ id }: { id: string }) {
   };
 
   const share = async () => {
-    trackEvent("클럽 공유");
-    const url = `${window.location.origin}/club/${id}`;
+    trackEvent("멤버 공유");
+    const url = `${window.location.origin}/members`;
     try {
       if (typeof navigator.share === "function") {
-        await navigator.share({ title: `🎾 ${club.name}`, text: `${club.name} 선수 기록 보러 오세요.`, url });
+        await navigator.share({ title: `🎾 ${CLUB_NAME}`, text: `${CLUB_NAME} 기록 보러 오세요.`, url });
       } else {
         await navigator.clipboard.writeText(url);
-        showToast("클럽 링크를 복사했어요!");
+        showToast("링크를 복사했어요!");
       }
     } catch (error) {
       if (!(error instanceof Error && error.name === "AbortError")) showToast("공유하지 못했어요.");
@@ -191,13 +188,13 @@ export function ClubPage({ id }: { id: string }) {
       {selected ? (
         <>
           <button type="button" className="club-back" onClick={goBack}>
-            ‹ {route.view === "chemistry" ? `${selected.player.name} 선수` : club.name}
+            ‹ {route.view === "chemistry" ? selected.player.name : CLUB_NAME}
           </button>
           {route.view === "player" ? (
             <PlayerView
               stats={selected}
               all={stats.players}
-              onEdit={() => setSheet("edit")}
+              onEdit={() => openSheet("edit")}
               onChemistry={() => {
                 trackEvent("케미 보기");
                 window.location.hash = `chemistry-${selected.player.id}`;
@@ -214,26 +211,26 @@ export function ClubPage({ id }: { id: string }) {
           </a>
           <header className="club-head">
             <div>
-              <h1 className="club-title">{club.name}</h1>
+              <h1 className="club-title">{CLUB_NAME}</h1>
               <p className="club-note" role="status">
-                {status ?? `선수 ${club.players.length}명 · ${stats.matches}경기`}
+                {status ?? `멤버 ${club.players.length}명 · ${stats.matches}경기`}
               </p>
             </div>
             <button type="button" className="btn btn-secondary btn-compact" onClick={() => void share()}>
-              클럽 공유
+              공유
             </button>
           </header>
 
           {club.players.length === 0 && club.events.length === 0 ? (
             <section className="club-panel club-empty">
               <svg viewBox="0 0 270 220" aria-hidden dangerouslySetInnerHTML={{ __html: MATCH_REQUEST_ART.versus }} />
-              <h2>우리 선수들을 불러볼까요?</h2>
+              <h2>아직 멤버가 없어요</h2>
               <p>예전 대진을 합치면 이름과 기록이 한 번에 들어와요.</p>
-              <button type="button" className="btn btn-primary club-wide-btn" onClick={() => setSheet("import")}>
+              <button type="button" className="btn btn-primary club-wide-btn" onClick={() => openSheet("import")}>
                 옛날 대진 합치기
               </button>
-              <button type="button" className="btn btn-secondary club-wide-btn" onClick={() => setSheet("register")}>
-                선수 이름 직접 적기
+              <button type="button" className="btn btn-secondary club-wide-btn" onClick={() => openSheet("register")}>
+                선수 추가
               </button>
             </section>
           ) : (
@@ -250,8 +247,8 @@ export function ClubPage({ id }: { id: string }) {
                 </p>
               </section>
 
-              {stats.unknown.length > 0 && (
-                <button type="button" className="club-notice" onClick={() => setSheet("unknown")}>
+              {unlocked && stats.unknown.length > 0 && (
+                <button type="button" className="club-notice" onClick={() => openSheet("unknown")}>
                   <span>
                     <strong>
                       {stats.unknown
@@ -294,17 +291,18 @@ export function ClubPage({ id }: { id: string }) {
               <p className="club-note club-note--center">{MIN_RANKED}경기부터 승률이 보여요.</p>
 
               <div className="club-duo">
-                <button type="button" className="btn btn-secondary club-wide-btn" onClick={() => setSheet("import")}>
+                <button type="button" className="btn btn-secondary club-wide-btn" onClick={() => openSheet("import")}>
                   옛날 대진 합치기
                 </button>
-                <button type="button" className="btn btn-primary club-wide-btn" onClick={() => setSheet("register")}>
-                  선수 등록
+                <button type="button" className="btn btn-primary club-wide-btn" onClick={() => openSheet("register")}>
+                  선수 추가
                 </button>
               </div>
 
               {club.events.length > 0 && (
                 <EventList
                   events={club.events}
+                  editable={unlocked}
                   results={results}
                   failed={failedEvents}
                   onSave={save}
@@ -319,27 +317,34 @@ export function ClubPage({ id }: { id: string }) {
           )}
 
           <footer className="club-footer">
-            <p>링크를 아는 사람은 누구나 기록을 보고 고칠 수 있어요.</p>
-            {otherClubs.map((other) => (
-              <a key={other.id} href={`/club/${other.id}`}>
-                {other.name} 클럽 열기
-              </a>
-            ))}
-            <button
-              type="button"
-              className="club-text-btn"
-              onClick={() => {
-                if (!window.confirm("이 기기의 첫 화면에서 클럽을 지울까요? 기록은 그대로 있고, 클럽 링크로 다시 열 수 있어요.")) return;
-                forgetClub(id);
-                window.location.assign("/");
-              }}
-            >
-              이 기기에서 클럽 지우기
-            </button>
+            <p>누구나 볼 수 있고, 고치려면 비밀번호가 필요해요.</p>
+            {unlocked && (
+              <button
+                type="button"
+                className="club-text-btn"
+                onClick={() => {
+                  forgetPin();
+                  setUnlocked(false);
+                  showToast("다시 잠갔어요!");
+                }}
+              >
+                이 기기에서 비밀번호 지우기
+              </button>
+            )}
           </footer>
         </>
       )}
 
+      {pendingSheet && (
+        <PinSheet
+          onUnlocked={() => {
+            setUnlocked(true);
+            setSheet(pendingSheet);
+            setPendingSheet(null);
+          }}
+          onClose={() => setPendingSheet(null)}
+        />
+      )}
       {sheet === "register" && <RegisterPlayersSheet club={club} onSave={save} onClose={() => setSheet(null)} />}
       {sheet === "unknown" && (
         <UnknownNamesSheet club={club} names={stats.unknown} onSave={save} onClose={() => setSheet(null)} />
@@ -361,9 +366,9 @@ export function ClubPage({ id }: { id: string }) {
           onSave={async (ops, loaded) => {
             await save(ops);
             mergeResults(loaded);
-            trackEvent("클럽 대진 합치기", { count: Object.keys(loaded).length });
+            trackEvent("옛날 대진 합치기", { count: Object.keys(loaded).length });
             // 결과는 대진에서 다시 읽을 수 있어, 저장이 실패해도 다음에 열 때 채워짐
-            void saveClubResults(id, loaded).catch(() => {});
+            void saveClubResults(loaded).catch(() => {});
             showToast("기록을 합쳤어요!");
           }}
           onClose={() => setSheet(null)}
@@ -388,6 +393,7 @@ function describePot(won: number): string {
 
 function EventList({
   events,
+  editable,
   results,
   failed,
   onSave,
@@ -395,6 +401,7 @@ function EventList({
   onError,
 }: {
   events: ClubEvent[];
+  editable: boolean;
   results: ClubResults;
   failed: string[];
   onSave: (ops: ClubOp[]) => Promise<void>;
@@ -428,8 +435,10 @@ function EventList({
             return (
               <li key={event.eid}>
                 <div>
-                  <a href={`/?${event.q}`}>{title}</a>
+                  {/* 대진 화면에서는 누구나 점수를 고칠 수 있어, 보기만 하는 사람에게는 링크를 주지 않음 */}
+                  {editable ? <a href={`/?${event.q}`}>{title}</a> : <strong>{title}</strong>}
                   <small>
+                    {event.date.replaceAll("-", ".")} ·{" "}
                     {failed.includes(event.eid)
                       ? "점수를 불러오지 못했어요"
                       : result
@@ -439,6 +448,7 @@ function EventList({
                         : "불러오는 중"}
                   </small>
                 </div>
+                {editable && (
                 <div className="club-events__tools">
                   <input
                     type="date"
@@ -457,7 +467,7 @@ function EventList({
                     type="button"
                     disabled={busy === event.eid}
                     onClick={() => {
-                      if (window.confirm(`"${title}" 기록을 클럽에서 뺄까요? 대진표는 지워지지 않아요.`)) {
+                      if (window.confirm(`"${title}" 기록을 뺄까요? 대진표는 지워지지 않아요.`)) {
                         void run(event.eid, () => onSave([{ type: "removeEvent", eid: event.eid }]));
                       }
                     }}
@@ -465,6 +475,7 @@ function EventList({
                     빼기
                   </button>
                 </div>
+                )}
               </li>
             );
           })}

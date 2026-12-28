@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import {
   ClubError,
+  EMPTY_CLUB,
   applyClubOp,
-  isClubId,
   normalizeClub,
-  normalizeClubName,
   normalizeEventResult,
   type Club,
   type ClubOp,
@@ -16,14 +15,21 @@ import { postToGoogleScript } from "@/lib/google-script-server";
 const MAX_CELL_LENGTH = 48_000;
 const MAX_OPS = 20;
 
-const LOAD_ERROR = "클럽 기록을 불러오지 못했어요. 잠시 후 다시 열어주세요.";
+const LOAD_ERROR = "멤버 기록을 불러오지 못했어요. 잠시 후 다시 열어주세요.";
 const SAVE_ERROR = "저장하지 못했어요. 잠시 후 다시 눌러주세요.";
 
 const fail = (error: string, status: number) => NextResponse.json({ ok: false, error }, { status });
 
-// 클럽은 대진표 시트에 전용 키로 저장해, 구글 스크립트를 고치지 않아도 됨
-const clubKey = (id: string) => `club_${id}`;
-const pageKey = (id: string, page: number) => `club_${id}_${page}`;
+// 대진표 시트에 전용 키로 저장해, 구글 스크립트를 고치지 않아도 됨 (이 키는 대진표 저장 주소로는 쓸 수 없음)
+const CLUB_KEY = "club_members";
+const pageKey = (page: number) => `${CLUB_KEY}_${page}`;
+
+/** 저장소가 공개라 비밀번호는 코드에 두지 않고 환경변수로 받음 */
+function checkPin(pin: unknown): "ok" | "wrong" | "missing" {
+  const expected = process.env.MEMBERS_PIN;
+  if (!expected) return "missing";
+  return pin === expected ? "ok" : "wrong";
+}
 
 async function read(eid: string): Promise<unknown> {
   const result = await postToGoogleScript({ kind: "schedule_get", eid });
@@ -34,12 +40,19 @@ async function read(eid: string): Promise<unknown> {
 
 async function write(eid: string, value: unknown): Promise<void> {
   const payload = JSON.stringify(value);
-  if (payload.length > MAX_CELL_LENGTH) throw new ClubError("클럽에 담을 수 있는 기록이 꽉 찼어요.");
+  if (payload.length > MAX_CELL_LENGTH) throw new ClubError("담을 수 있는 기록이 꽉 찼어요.");
   const result = await postToGoogleScript({ kind: "schedule_save", eid, schedule: payload });
   if (!result.ok) throw new Error("save_failed");
 }
 
-const loadClub = async (id: string): Promise<Club | null> => normalizeClub(await read(clubKey(id)));
+async function loadClub(): Promise<Club> {
+  const saved = await read(CLUB_KEY);
+  if (saved === null) return EMPTY_CLUB;
+  const club = normalizeClub(saved);
+  // 알아볼 수 없는 값을 빈 기록으로 덮어쓰지 않게 막음
+  if (!club) throw new Error("broken_club");
+  return club;
+}
 
 function parseResults(value: unknown): ClubResults {
   const results: ClubResults = {};
@@ -51,27 +64,22 @@ function parseResults(value: unknown): ClubResults {
 }
 
 export async function GET(req: Request) {
-  const params = new URL(req.url).searchParams;
-  const id = params.get("id");
-  if (!isClubId(id)) return fail("클럽 링크가 올바르지 않아요.", 400);
   try {
-    const club = await loadClub(id);
-    if (!club) return fail("없는 클럽이에요. 링크를 다시 확인해주세요.", 404);
-    if (params.has("lite")) return NextResponse.json({ ok: true, club });
+    const club = await loadClub();
+    if (new URL(req.url).searchParams.has("lite")) return NextResponse.json({ ok: true, club });
     const pages = [...new Set(club.events.map((e) => e.page))];
-    const loaded = await Promise.all(pages.map(async (page) => parseResults(await read(pageKey(id, page)))));
+    const loaded = await Promise.all(pages.map(async (page) => parseResults(await read(pageKey(page)))));
     return NextResponse.json({ ok: true, club, results: Object.assign({}, ...loaded) });
   } catch {
     return fail(LOAD_ERROR, 502);
   }
 }
 
-async function saveResults(id: string, incoming: ClubResults): Promise<void> {
-  const club = await loadClub(id);
-  if (!club) throw new ClubError("없는 클럽이에요.");
+async function saveResults(incoming: ClubResults): Promise<void> {
+  const club = await loadClub();
   const pages = new Set(club.events.filter((e) => incoming[e.eid]).map((e) => e.page));
   for (const page of pages) {
-    const merged = parseResults(await read(pageKey(id, page)));
+    const merged = parseResults(await read(pageKey(page)));
     const results: ClubResults = {};
     for (const { eid } of club.events.filter((e) => e.page === page)) {
       const next = incoming[eid];
@@ -79,7 +87,7 @@ async function saveResults(id: string, incoming: ClubResults): Promise<void> {
       const result = next && previous && previous.at > next.at ? previous : (next ?? previous);
       if (result) results[eid] = result;
     }
-    await write(pageKey(id, page), { results });
+    await write(pageKey(page), { results });
   }
 }
 
@@ -87,31 +95,26 @@ export async function POST(req: Request) {
   try {
     const body = (await req.json()) as Record<string, unknown>;
 
-    if (body.create !== undefined) {
-      const name = normalizeClubName(body.create);
-      if (!name) return fail("클럽 이름을 입력해주세요.", 400);
-      const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
-      const club: Club = { id, name, players: [], events: [], guests: [] };
-      await write(clubKey(id), club);
-      return NextResponse.json({ ok: true, club });
+    const pin = checkPin(body.pin);
+    if (pin === "missing") return fail("아직 비밀번호가 설정되지 않았어요.", 500);
+    if (pin === "wrong") {
+      // 마구 눌러 맞히기 어렵게 늦게 답함
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return fail("비밀번호가 달라요.", 403);
     }
-
-    const id = body.id;
-    if (!isClubId(id)) return fail("클럽 링크가 올바르지 않아요.", 400);
+    if (body.check === true) return NextResponse.json({ ok: true });
 
     if (body.results !== undefined) {
-      await saveResults(id, parseResults({ results: body.results }));
+      await saveResults(parseResults({ results: body.results }));
       return NextResponse.json({ ok: true });
     }
 
     if (!Array.isArray(body.ops) || body.ops.length === 0 || body.ops.length > MAX_OPS) {
       return fail("요청이 올바르지 않아요.", 400);
     }
-    // 다른 사람이 바꾼 내용이 지워지지 않게, 저장된 최신 클럽에 바뀐 부분만 반영
-    const latest = await loadClub(id);
-    if (!latest) return fail("없는 클럽이에요. 링크를 다시 확인해주세요.", 404);
-    const club = (body.ops as ClubOp[]).reduce(applyClubOp, latest);
-    await write(clubKey(id), club);
+    // 다른 사람이 바꾼 내용이 지워지지 않게, 저장된 최신 기록에 바뀐 부분만 반영
+    const club = (body.ops as ClubOp[]).reduce(applyClubOp, await loadClub());
+    await write(CLUB_KEY, club);
     return NextResponse.json({ ok: true, club });
   } catch (error) {
     if (error instanceof ClubError) return fail(error.message, 400);

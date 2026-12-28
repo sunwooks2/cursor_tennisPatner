@@ -10,7 +10,8 @@ const MAX_PAYLOAD_LENGTH = 200_000;
 
 function normalizeEid(value: unknown): string | null {
   const eid = String(value ?? "").trim();
-  if (!eid || eid.length > MAX_EID_LENGTH) return null;
+  // club_ 은 멤버 기록 전용이라 비밀번호 없이 바꿀 수 없게 막음
+  if (!eid || eid.length > MAX_EID_LENGTH || /^club_/i.test(eid)) return null;
   return eid;
 }
 

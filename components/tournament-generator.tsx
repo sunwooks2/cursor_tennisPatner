@@ -34,7 +34,7 @@ import { AllTitlesSheet } from "@/components/all-titles-sheet";
 import { BracketTitle } from "@/components/bracket-title";
 import { ClubHomeCard } from "@/components/club/club-home-card";
 import { MatchRequestBanner } from "@/components/match-request";
-import { readKnownClubs, updateClub } from "@/lib/club-api";
+import { updateClub } from "@/lib/club-api";
 import { describeEvent } from "@/lib/club-event";
 import { RECENT_HASH, RecentBrackets } from "@/components/recent-brackets";
 import { ScoreMomentToasts, type QueuedMoment } from "@/components/score-moment-toast";
@@ -64,7 +64,7 @@ import {
 } from "@/lib/parse-schedule-input";
 import { formatMaxCourtsHint } from "@/lib/court-capacity";
 import { MatchScoreSheet, type ScoreEditorTarget } from "@/components/match-score-sheet";
-import { countClubPlayers, MIN_CLUB_PLAYERS, PlayerRegistrationSheet } from "@/components/player-registration-sheet";
+import { PlayerRegistrationSheet } from "@/components/player-registration-sheet";
 import { ManualMatchSheet, type ManualMatchTarget } from "@/components/manual-match-sheet";
 import { getScoreForSlot, ScheduleSlotCell } from "@/components/schedule-slot-cell";
 import { createEventId, makeMatchKey, type MatchScores } from "@/lib/match-scores";
@@ -127,7 +127,7 @@ import {
   type PersistedManualSchedule,
 } from "@/lib/schedule-api";
 import { loadWithRetry } from "@/lib/with-retry";
-import { buildRegistrationFields, mergeRosterIntoInput, rosterFromInput } from "@/lib/roster";
+import { mergeRosterIntoInput, rosterFromInput } from "@/lib/roster";
 import {
   applyManualSchedule,
   isTeamStyleSchedule,
@@ -229,8 +229,8 @@ export function TournamentGenerator() {
   const [findingFair, setFindingFair] = useState(false);
   /** 이 화면에서 공유까지 마친 대진 */
   const [sharedEventId, setSharedEventId] = useState<string | null>(null);
-  /** 선수등록에서 정한 클럽 연결 (연결하지 않기로 했으면 clubId가 null) */
-  const [clubLink, setClubLink] = useState<{ eventId: string; clubId: string | null } | null>(null);
+  /** 선수등록에서 멤버 기록에 쌓기로 함. 다시 생성해도 이름이 남으므로 유지 */
+  const [clubLink, setClubLink] = useState(false);
   const [mySheetOpen, setMySheetOpen] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -672,24 +672,14 @@ export function TournamentGenerator() {
     generateNew(input, Date.now(), "regenerate");
   };
 
-  /** 대진을 클럽 기록에 연결. 점수는 클럽을 열 때 이 대진에서 읽어 감 */
-  const linkToClub = (clubId: string, linkedInput: ScheduleInput) => {
+  /** 대진을 멤버 기록에 연결. 점수는 멤버 화면을 열 때 이 대진에서 읽어 감 */
+  const linkToClub = (linkedInput: ScheduleInput) => {
     if (!eventId) return;
     const params = buildScheduleSearchParams(linkedInput, seed, eventId, slotOrder, bracketTitle);
-    updateClub(clubId, [{ type: "addEvents", events: [describeEvent(params, bracketTitle)] }]).then(
-      () => trackEvent("클럽에 대진 연결"),
-      () =>
-        setGenerationToast({ message: "클럽 기록에 연결하지 못했어요. 다시 공유해주세요.", id: Date.now() })
+    updateClub([{ type: "addEvents", events: [describeEvent(params, bracketTitle)] }]).then(
+      () => trackEvent("멤버 기록에 대진 연결"),
+      () => setGenerationToast({ message: "멤버 기록에 연결하지 못했어요. 다시 공유해주세요.", id: Date.now() })
     );
-  };
-
-  /** 선수등록에서 고른 값이 있으면 그대로, 없으면 등록 선수가 충분할 때만 연결 */
-  const findClubToLink = (): string | null => {
-    if (clubLink?.eventId === eventId) return clubLink.clubId;
-    const club = readKnownClubs()[0];
-    return club && countClubPlayers(buildRegistrationFields(input), club.players) >= MIN_CLUB_PLAYERS
-      ? club.id
-      : null;
   };
 
   const handleShare = async () => {
@@ -731,9 +721,7 @@ export function TournamentGenerator() {
 
     const url = buildScheduleShareUrl(input, seed, eventId, slotOrder, bracketTitle);
     rememberCurrentBracket();
-    // 남이 공유한 대진을 다시 공유할 때는 내 클럽에 넣지 않음
-    const clubId = isScheduleViewMode ? null : findClubToLink();
-    if (clubId) linkToClub(clubId, input);
+    if (!isScheduleViewMode && clubLink) linkToClub(input);
     try {
       const result = await shareScheduleLink(url, bracketTitle);
       setSharedEventId(eventId);
@@ -748,7 +736,7 @@ export function TournamentGenerator() {
     }
   };
 
-  const handleRegistrationSave = async (nextInput: ScheduleInput, clubId: string | null) => {
+  const handleRegistrationSave = async (nextInput: ScheduleInput, link: boolean) => {
     if (!eventId) {
       throw new Error("이벤트 ID가 없습니다. 대진을 다시 생성해주세요.");
     }
@@ -780,9 +768,9 @@ export function TournamentGenerator() {
         runGenerate(nextInput, seed, undefined, eventId);
       }
       trackEvent("선수등록 저장");
-      setClubLink({ eventId, clubId });
+      setClubLink(link);
       // 공유 전 대진은 다시 만들 수도 있어, 공유할 때 연결함
-      if (clubId && (isScheduleViewMode || sharedEventId === eventId)) linkToClub(clubId, nextInput);
+      if (link && (isScheduleViewMode || sharedEventId === eventId)) linkToClub(nextInput);
       if (!isScheduleViewMode) {
         // 다음 할 일인 대진공유 버튼이 보이게 올려줌
         window.setTimeout(() => actionBtnRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);

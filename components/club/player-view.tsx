@@ -111,7 +111,7 @@ export function PlayerView({
                   : "벌금 0원, 서브가 깨끗해요!"}
               </strong>
             </div>
-            {faultRank !== null && faultRank <= 3 && <span>클럽 {faultRank}위</span>}
+            {faultRank !== null && faultRank <= 3 && <span>멤버 중 {faultRank}위</span>}
           </section>
 
           <div className="club-duo">
@@ -239,7 +239,7 @@ export function ChemistryView({ stats, club }: { stats: PlayerClubStats; club: C
       {topPairs.length > 0 && (
         <>
           <div className="club-row">
-            <strong>클럽 최고의 페어</strong>
+            <strong>500원 멤버 최고의 페어</strong>
           </div>
           <ol className="club-panel club-list">
             {topPairs.map((pair, i) => (

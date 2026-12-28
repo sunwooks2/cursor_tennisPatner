@@ -26,9 +26,8 @@ export interface ClubEvent {
   page: number;
 }
 
+/** 누구나 볼 수 있는 하나뿐인 멤버 기록 */
 export interface Club {
-  id: string;
-  name: string;
   players: ClubPlayer[];
   events: ClubEvent[];
   /** 기록하지 않기로 한 이름 (nameKey) */
@@ -59,7 +58,7 @@ export type ClubOp =
   | { type: "setEventDate"; eid: string; date: string }
   | { type: "removeEvent"; eid: string };
 
-export const CLUB_NAME_MAX = 20;
+export const CLUB_NAME = "500원 멤버";
 export const PLAYER_NAME_MAX = 12;
 export const NICK_MAX = 16;
 export const FACE_COUNT = 6;
@@ -70,11 +69,6 @@ export const GENDER_LABEL: Record<Gender, string> = { F: "여자", M: "남자" }
 
 const text = (value: unknown, max: number): string =>
   typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
-
-export const isClubId = (value: unknown): value is string =>
-  typeof value === "string" && /^[0-9a-f]{16}$/.test(value);
-
-export const normalizeClubName = (value: unknown): string => text(value, CLUB_NAME_MAX);
 
 const isDate = (value: unknown): value is string =>
   typeof value === "string" && /^20\d\d-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value));
@@ -111,11 +105,8 @@ function normalizeEvent(value: unknown): Omit<ClubEvent, "page"> | null {
 
 export function normalizeClub(value: unknown): Club | null {
   const raw = (value ?? {}) as Partial<Club>;
-  const name = normalizeClubName(raw.name);
-  if (!isClubId(raw.id) || !name) return null;
+  if (!Array.isArray(raw.players) || !Array.isArray(raw.events)) return null;
   return {
-    id: raw.id,
-    name,
     players: list(raw.players).map(normalizePlayer).filter((p): p is ClubPlayer => p !== null),
     events: list(raw.events).flatMap((item) => {
       const event = normalizeEvent(item);
@@ -159,6 +150,8 @@ export function buildNameIndex(players: ClubPlayer[]): Map<string, string> {
   }
   return index;
 }
+
+export const EMPTY_CLUB: Club = { players: [], events: [], guests: [] };
 
 export class ClubError extends Error {}
 
