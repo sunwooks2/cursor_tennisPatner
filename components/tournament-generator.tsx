@@ -33,7 +33,7 @@ import { PlayerScoreRanking } from "@/components/player-score-ranking";
 import { AllTitlesSheet } from "@/components/all-titles-sheet";
 import { BracketTitle } from "@/components/bracket-title";
 import { RECENT_HASH, RecentBrackets } from "@/components/recent-brackets";
-import { ScoreMomentToast } from "@/components/score-moment-toast";
+import { mixMoments, ScoreMomentToasts, type QueuedMoment } from "@/components/score-moment-toast";
 import { MyPlayerSheet } from "@/components/my-player-sheet";
 import { TUTORIAL_HASH, TutorialButton } from "@/components/tutorial";
 import { NextStepHint } from "@/components/next-step-hint";
@@ -105,7 +105,7 @@ import {
 } from "@/lib/generation-feedback";
 import { hasSeenCompletion, markCompletionSeen } from "@/lib/completion-notice";
 import { GUEST, findMyMoments, findMyNextMatch, readLastName, readMyPlayer, saveMyPlayer } from "@/lib/my-player";
-import { findScoreMoments, type ScoreMoment } from "@/lib/score-moments";
+import { findScoreMoments } from "@/lib/score-moments";
 import { findLongRuns, scoreFairness } from "@/lib/fair-schedule";
 import { findFairestInBackground } from "@/lib/find-fairest";
 import { summarizeMatchCounts, summarizePairs } from "@/lib/fairness-summary";
@@ -174,6 +174,7 @@ interface BracketSnapshot {
 }
 
 const MAX_HISTORY = 20;
+const MAX_QUEUED_MOMENTS = 6;
 
 /** 인원 구성이 같으면 지금 등록된 이름을 옮겨, 이전 대진으로 가도 이름이 사라지지 않게 함 */
 function carryNames(target: ScheduleInput, current: ScheduleInput): ScheduleInput {
@@ -1365,7 +1366,8 @@ export function TournamentGenerator() {
   }, [eventId, allMatchesScored, editorOpen, shouldAskPlayer]);
 
   // 새 점수가 들어오면(다른 사람이 입력한 경우 포함) 1등 교체 같은 소식을 잠깐 보여줌
-  const [scoreMoments, setScoreMoments] = useState<ScoreMoment[]>([]);
+  const [scoreMoments, setScoreMoments] = useState<QueuedMoment[]>([]);
+  const momentBatchRef = useRef(0);
   const momentBaseRef = useRef<{ eventId: string; scores: MatchScores } | null>(null);
   useEffect(() => {
     if (!eventId || !rawGenerated || !scoresLoaded) return;
@@ -1394,13 +1396,20 @@ export function TournamentGenerator() {
     const everyone = findScoreMoments(rawGenerated, base.scores, rawMatchScores, {
       allowTease: !hideTeaseTitles,
     });
-    // 내 소식을 먼저 보여주고 전체 소식은 하나만 곁들임
-    const found = mine.length > 0 ? [...mine, ...everyone.slice(0, 1)].slice(0, 3) : everyone;
+    const found = mixMoments(mine, everyone);
     if (found.length === 0) return;
-    setScoreMoments(found);
+    // 점수를 연달아 넣어도 아직 못 본 소식이 사라지지 않게 뒤에 이어 붙임
+    momentBatchRef.current += 1;
+    const batch = momentBatchRef.current;
+    setScoreMoments((prev) =>
+      [...prev, ...found.map((m) => ({ ...m, key: `${batch}-${m.id}` }))].slice(-MAX_QUEUED_MOMENTS)
+    );
     trackEvent("경기 소식", { moments: found.map((m) => m.id.split("-")[0]).join(",") });
   }, [eventId, rawGenerated, scoresLoaded, rawMatchScores, editorOpen, allMatchesScored, hideTeaseTitles, me, slotOrder]);
-  const closeScoreMoment = useCallback(() => setScoreMoments((prev) => prev.slice(1)), []);
+  const closeScoreMoment = useCallback(
+    (key: string) => setScoreMoments((prev) => prev.filter((m) => m.key !== key)),
+    []
+  );
 
   const closeCompleteNotice = useCallback(() => setCompleteNoticeOpen(false), []);
   const closeTitleSheet = useCallback(() => setTitlePlayer(null), []);
@@ -1765,11 +1774,7 @@ export function TournamentGenerator() {
       )}
 
       {scoreMoments.length > 0 && !editorOpen && (
-        <ScoreMomentToast
-          key={scoreMoments[0].id}
-          moment={scoreMoments[0]}
-          onClose={closeScoreMoment}
-        />
+        <ScoreMomentToasts moments={scoreMoments} onClose={closeScoreMoment} />
       )}
 
       {generationToast && (
