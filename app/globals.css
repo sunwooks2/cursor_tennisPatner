@@ -2156,7 +2156,7 @@ button.player-score-ranking__name:hover {
 }
 
 .recent-brackets {
-  margin: 0.5rem 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -2276,4 +2276,23 @@ button.player-score-ranking__name:hover {
   .score-moment svg {
     animation: none;
   }
+}
+
+/* 파일 버튼을 숨겨 공유 버튼만 남았을 때의 배치 */
+.schedule-view-toolbar:has(.schedule-export-actions--share-only) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.schedule-view-toolbar .schedule-export-actions--share-only {
+  display: contents;
+}
+
+.schedule-view-toolbar:has(.schedule-export-actions--share-only) .btn {
+  width: 100%;
+  font-size: 0.875rem;
+}
+
+.action-btn-row:has(.schedule-export-actions--share-only) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }

@@ -32,7 +32,7 @@ import { PlayerDoubleFaultStats } from "@/components/player-double-fault-stats";
 import { PlayerScoreRanking } from "@/components/player-score-ranking";
 import { AllTitlesSheet } from "@/components/all-titles-sheet";
 import { BracketTitle } from "@/components/bracket-title";
-import { RecentBrackets } from "@/components/recent-brackets";
+import { RECENT_HASH, RecentBrackets } from "@/components/recent-brackets";
 import { ScoreMomentToast } from "@/components/score-moment-toast";
 import { InstallAppButton } from "@/components/install-app-button";
 import { MatchesCompleteDialog } from "@/components/matches-complete-dialog";
@@ -1251,7 +1251,7 @@ export function TournamentGenerator() {
 
       {/* 설치한 앱에는 뒤로 가기 버튼이 없어 목록으로 가는 길을 둠 */}
       {isScheduleViewMode && isInstalledApp && (
-        <a href="/" className="no-print btn btn-ghost btn-compact mb-3 inline-flex">
+        <a href={`/${RECENT_HASH}`} className="no-print btn btn-ghost btn-compact mb-3 inline-flex">
           ‹ 최근 본 대진
         </a>
       )}

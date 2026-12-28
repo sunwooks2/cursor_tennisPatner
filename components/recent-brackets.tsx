@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { detectInstallEnvironment } from "@/lib/install-app";
 import {
   SAVED_PARAM,
@@ -19,6 +20,8 @@ import { fetchEventSchedule } from "@/lib/schedule-api";
 import { trackEvent } from "@/lib/track-event";
 
 const COLLAPSED_COUNT = 3;
+/** 대진 화면에서 "최근 본 대진"을 눌러 온 경우: 펼친 채로 보여줌 */
+export const RECENT_HASH = "#recent";
 
 function formatViewedAt(time: number): string {
   const date = new Date(time);
@@ -87,9 +90,11 @@ export function RecentBrackets() {
   const visible = expanded ? brackets : brackets.slice(0, COLLAPSED_COUNT);
 
   return (
-    <section className="no-print mb-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5">
-      <h2 className="mb-0 text-[1.1rem] font-semibold">최근 본 대진</h2>
-
+    <CollapsibleSection
+      title={brackets.length > 0 ? `최근 본 대진 ${brackets.length}개` : "최근 본 대진"}
+      className="no-print mb-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5"
+      defaultOpen={window.location.hash === RECENT_HASH}
+    >
       {brackets.length > 0 && (
         <ul className="recent-brackets">
           {visible.map((bracket) => {
@@ -167,6 +172,6 @@ export function RecentBrackets() {
           )}
         </form>
       )}
-    </section>
+    </CollapsibleSection>
   );
 }
