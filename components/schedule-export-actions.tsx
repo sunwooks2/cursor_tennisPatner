@@ -10,6 +10,8 @@ interface ScheduleExportActionsProps {
   isExcelExporting: boolean;
   isPrintExporting: boolean;
   className?: string;
+  /** 공유할 차례라고 강조하고, 이 id의 안내문과 연결 */
+  shareHintId?: string;
 }
 
 export function ScheduleExportActions({
@@ -21,12 +23,18 @@ export function ScheduleExportActions({
   isExcelExporting,
   isPrintExporting,
   className = "",
+  shareHintId,
 }: ScheduleExportActionsProps) {
   const disabled = isExporting || isExcelExporting || isPrintExporting;
 
   return (
     <div className={`schedule-export-actions ${SHOW_FILE_ACTIONS ? "" : "schedule-export-actions--share-only"} ${className}`.trim()}>
-      <button type="button" onClick={onShare} className="btn btn-ghost">
+      <button
+        type="button"
+        onClick={onShare}
+        aria-describedby={shareHintId}
+        className={`btn ${shareHintId ? "btn-primary register-highlight" : "btn-ghost"}`}
+      >
         대진공유
       </button>
       {SHOW_FILE_ACTIONS && (

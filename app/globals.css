@@ -264,6 +264,7 @@ body {
 }
 
 .action-btn-row {
+  scroll-margin-top: 0.75rem;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
@@ -2492,27 +2493,48 @@ button.player-score-ranking__name:hover {
 /* 대진을 막 만들었을 때 선수등록으로 안내하는 말풍선 (꼬리가 버튼을 가리킴) */
 .register-hint {
   position: relative;
+  display: flex;
   width: fit-content;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0 0 0.875rem auto;
-  border-radius: 0.75rem;
-  background: #182433;
-  padding: 0.5rem 0.75rem;
-  color: #fff;
+  border: 2px solid var(--primary-border);
+  border-radius: 1rem;
+  background: #f7ffd6;
+  padding: 0.4375rem 0.875rem 0.4375rem 0.5rem;
+  color: var(--primary-text);
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.4;
   word-break: keep-all;
 }
 
 .register-hint::before {
   position: absolute;
-  top: -0.375rem;
+  /* 테두리 있는 꼬리: 위쪽 두 변만 선을 그림 */
+  top: -0.4375rem;
   right: 1.5rem;
-  width: 0.875rem;
-  height: 0.875rem;
-  background: #182433;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-top: 2px solid var(--primary-border);
+  border-left: 2px solid var(--primary-border);
+  background: #f7ffd6;
   content: "";
   transform: rotate(45deg);
+}
+
+.register-hint--share {
+  margin: 0.75rem 0 0 auto;
+}
+
+.register-hint--share::before {
+  right: 2.75rem;
+}
+
+.register-hint svg {
+  width: 1.625rem;
+  height: 1.625rem;
+  flex-shrink: 0;
 }
 
 .register-highlight {
