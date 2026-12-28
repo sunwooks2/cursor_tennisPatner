@@ -2611,6 +2611,10 @@ button.player-score-ranking__name:hover {
 }
 
 @media (max-width: 359px) {
+  .bracket-tools .bracket-tools__history button {
+    width: 1.875rem;
+  }
+
   .setup-grid .stepper-btn {
     width: 2.25rem;
   }
@@ -2618,4 +2622,100 @@ button.player-score-ranking__name:hover {
   .setup-grid > label > input {
     font-size: 0.8125rem;
   }
+}
+
+.collapsible-section__summary {
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: var(--primary-soft);
+  padding: 0.25rem 0.625rem;
+  color: var(--primary-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.stats-glow {
+  animation: stats-glow 1.5s ease-in-out 0.5s 3;
+}
+
+.stats-glow--second {
+  animation-delay: 0.75s;
+}
+
+@keyframes stats-glow {
+  50% {
+    border-color: var(--primary-border);
+    background: #f7ffd6;
+    box-shadow: 0 0 0 3px rgba(184, 230, 0, 0.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stats-glow {
+    animation: none;
+    border-color: var(--primary-border);
+  }
+}
+
+.bracket-tools {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 0.5rem;
+}
+
+.bracket-tools__row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.bracket-tools__row > .btn {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 0.25rem;
+  padding-block: 0.5rem;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.bracket-tools__history {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.bracket-tools__history span {
+  min-width: 3.25rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.bracket-tools__history button {
+  width: 2.5rem;
+  height: 2.375rem;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.bracket-tools__history button:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
+.bracket-tools__notice {
+  margin: 0;
+  border-radius: 0.625rem;
+  background: #fff4dc;
+  padding: 0.4375rem 0.75rem;
+  color: #7a4b00;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: keep-all;
 }

@@ -4,6 +4,8 @@ import { useState, type ReactNode } from "react";
 
 interface CollapsibleSectionProps {
   title: string;
+  /** 접힌 상태에서도 보이는 한 줄 요약 */
+  summary?: string | null;
   children: ReactNode;
   defaultOpen?: boolean;
   className?: string;
@@ -28,6 +30,7 @@ function CollapseToggleIcon({ open }: { open: boolean }) {
 
 export function CollapsibleSection({
   title,
+  summary,
   children,
   defaultOpen = false,
   className = "",
@@ -52,6 +55,7 @@ export function CollapsibleSection({
         aria-expanded={open}
       >
         <span className="collapsible-section__title">{title}</span>
+        {summary && <span className="collapsible-section__summary">{summary}</span>}
         <CollapseToggleIcon open={open} />
       </button>
       {open && <div className="collapsible-section__body">{children}</div>}

@@ -28,7 +28,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
   const title = `🎾 ${name}`;
   return {
     manifest,
-    title,
+    title: name,
     openGraph: {
       title,
       description: "대진표 보고 점수 입력하기",

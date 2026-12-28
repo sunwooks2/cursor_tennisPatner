@@ -37,6 +37,7 @@ import { ScoreMomentToast } from "@/components/score-moment-toast";
 import { MyPlayerSheet } from "@/components/my-player-sheet";
 import { TUTORIAL_HASH, TutorialButton } from "@/components/tutorial";
 import { NextStepHint } from "@/components/next-step-hint";
+import { BracketTools } from "@/components/bracket-tools";
 import { InstallAppButton } from "@/components/install-app-button";
 import { MatchesCompleteDialog } from "@/components/matches-complete-dialog";
 import { PlayerTitleSection } from "@/components/player-title-section";
@@ -105,6 +106,9 @@ import {
 import { hasSeenCompletion, markCompletionSeen } from "@/lib/completion-notice";
 import { GUEST, findMyMoments, findMyNextMatch, readLastName, readMyPlayer, saveMyPlayer } from "@/lib/my-player";
 import { findScoreMoments, type ScoreMoment } from "@/lib/score-moments";
+import { findLongRuns, scoreFairness } from "@/lib/fair-schedule";
+import { findFairestInBackground } from "@/lib/find-fairest";
+import { summarizeMatchCounts, summarizePairs } from "@/lib/fairness-summary";
 import { normalizeBracketTitle } from "@/lib/bracket-title";
 import { detectInstallEnvironment } from "@/lib/install-app";
 import { describeInput, rememberBracket } from "@/lib/recent-brackets";
@@ -159,6 +163,35 @@ const MANUAL_LAYOUT_OPTIONS: { value: ManualLayout; label: string }[] = [
   { value: "team", label: "팀전" },
 ];
 
+/** 이 화면에서 만든 대진. 이전 대진으로 돌아갈 때 사용 */
+interface BracketSnapshot {
+  input: ScheduleInput;
+  seed: number;
+  eventId: string | null;
+  generated: GeneratedSchedule;
+  slotOrder: SlotOrder | null;
+  hideTeaseTitles: boolean;
+}
+
+const MAX_HISTORY = 20;
+
+/** 인원 구성이 같으면 지금 등록된 이름을 옮겨, 이전 대진으로 가도 이름이 사라지지 않게 함 */
+function carryNames(target: ScheduleInput, current: ScheduleInput): ScheduleInput {
+  const shape = (input: ScheduleInput) =>
+    JSON.stringify([
+      layoutOfInput(input),
+      input.maleNames.length,
+      input.femaleNames.length,
+      input.teamA.maleNames.length,
+      input.teamA.femaleNames.length,
+      input.teamB.maleNames.length,
+      input.teamB.femaleNames.length,
+    ]);
+  if (shape(target) !== shape(current)) return target;
+  const { maleNames, femaleNames, teamA, teamB } = current;
+  return { ...target, maleNames, femaleNames, teamA, teamB };
+}
+
 /** 최신 대진표 기준으로 배정할 수 없을 때 */
 class ManualValidationError extends Error {}
 
@@ -183,6 +216,12 @@ export function TournamentGenerator() {
   const [highlightedPlayer, setHighlightedPlayer] = useState<string | null>(null);
   /** 이 기기에서 고른 선수. 게스트는 GUEST, 고른 적 없으면 null */
   const [myChoice, setMyChoice] = useState<{ eventId: string; player: string | null } | null>(null);
+  /** 만든 순서대로 쌓인 대진. 지금 보는 칸은 떠날 때 채움 */
+  const [history, setHistory] = useState<{ items: Array<BracketSnapshot | null>; index: number }>({
+    items: [],
+    index: -1,
+  });
+  const [findingFair, setFindingFair] = useState(false);
   /** 이 화면에서 공유까지 마친 대진 */
   const [sharedEventId, setSharedEventId] = useState<string | null>(null);
   const [mySheetOpen, setMySheetOpen] = useState(false);
@@ -194,6 +233,9 @@ export function TournamentGenerator() {
     null
   );
   const [resultsPulse, setResultsPulse] = useState(false);
+  /** 대진을 만든 직후 통계 두 칸을 은은하게 강조 */
+  const [statsGlow, setStatsGlow] = useState(false);
+  const statsGlowTimerRef = useRef<number | undefined>(undefined);
   const [generateFlash, setGenerateFlash] = useState<GenerationFeedbackType | null>(null);
   const [eventId, setEventId] = useState<string | null>(null);
   const [registrationOpen, setRegistrationOpen] = useState(false);
@@ -207,6 +249,8 @@ export function TournamentGenerator() {
   const printExportRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef(input);
   const seedRef = useRef(seed);
+  /** 지금 대진을 만들 때 쓴 설정. 만든 뒤 화면의 설정을 바꿔도 유지됨 */
+  const generatedInputRef = useRef(input);
   const rosterSnapshotRef = useRef("");
   const rawGeneratedRef = useRef(rawGenerated);
   const bracketTitleRef = useRef(bracketTitle);
@@ -222,6 +266,9 @@ export function TournamentGenerator() {
         id: Date.now(),
       });
       setResultsPulse(true);
+      window.clearTimeout(statsGlowTimerRef.current);
+      setStatsGlow(result.playerStats.some((stat) => stat.totalMatches > 0));
+      statsGlowTimerRef.current = window.setTimeout(() => setStatsGlow(false), 5000);
       setGenerateFlash(type);
       window.setTimeout(() => setResultsPulse(false), 1000);
       window.setTimeout(() => setGenerateFlash(null), 400);
@@ -254,6 +301,7 @@ export function TournamentGenerator() {
       setAllTitlesOpen(false);
       setCompleteNoticeOpen(false);
       setInput(nextInput);
+      generatedInputRef.current = nextInput;
       setSeed(nextSeed);
       setEventId(eid);
       setCourtFilter("ALL");
@@ -416,6 +464,7 @@ export function TournamentGenerator() {
         const merged = mergeRosterIntoInput(inputRef.current, roster);
         if (rawGeneratedRef.current?.mode === "manual") {
           setInput(merged);
+          generatedInputRef.current = merged;
           setGenerated((prev) =>
             prev ? rebuildManualGenerated(prev, prev.schedule, merged) : prev
           );
@@ -476,6 +525,104 @@ export function TournamentGenerator() {
     [courtCount, courtFilter]
   );
 
+  const takeSnapshot = (): BracketSnapshot | null =>
+    rawGenerated
+      ? { input: generatedInputRef.current, seed, eventId, generated: rawGenerated, slotOrder, hideTeaseTitles }
+      : null;
+
+  /** 모드를 바꾸면 화면의 대진이 지워지므로, 돌아올 수 있게 기록에 남김 */
+  const stashCurrent = () => {
+    const current = takeSnapshot();
+    if (!current) return;
+    setHistory(({ items, index }) => ({
+      items: items.map((item, i) => (i === index ? current : item)),
+      index,
+    }));
+  };
+
+  /** 지금 대진을 기록에 남기고 새 대진을 만듦 */
+  const generateNew = (nextInput: ScheduleInput, nextSeed: number, feedback: GenerationFeedbackType) => {
+    if (validateInput(nextInput)) {
+      runGenerate(nextInput, nextSeed, feedback);
+      return;
+    }
+    const current = takeSnapshot();
+    setHistory(({ items, index }) => {
+      const kept = items
+        .map((item, i) => (i === index && current ? current : item))
+        .filter((item): item is BracketSnapshot => item !== null)
+        .slice(-(MAX_HISTORY - 1));
+      return { items: [...kept, null], index: kept.length };
+    });
+    runGenerate(nextInput, nextSeed, feedback);
+  };
+
+  const handleHistoryMove = (step: -1 | 1) => {
+    const target = history.items[history.index + step];
+    const current = takeSnapshot();
+    if (!target || !current) return;
+    trackEvent(step < 0 ? "이전 대진" : "다음 대진");
+    const nextInput = carryNames(target.input, current.input);
+    const schedule = rebuildManualGenerated(target.generated, target.generated.schedule, nextInput).schedule;
+    const restored =
+      target.generated.mode === "manual"
+        ? applyManualSchedule(target.generated, schedule, nextInput)
+        : generateSchedule(nextInput, target.seed);
+    setHistory(({ items, index }) => ({
+      items: items.map((item, i) => (i === index ? current : item)),
+      index: index + step,
+    }));
+    setInput(nextInput);
+    generatedInputRef.current = nextInput;
+    setSeed(target.seed);
+    setEventId(target.eventId);
+    setGenerated(restored);
+    setSlotOrder(target.slotOrder);
+    setHideTeaseTitles(target.hideTeaseTitles);
+    setCourtFilter("ALL");
+    setHighlightedPlayer(null);
+    setTitlePlayer(null);
+    setAllTitlesOpen(false);
+    setCompleteNoticeOpen(false);
+    setScoreEditor(null);
+    setManualEditor(null);
+  };
+
+  /** 여러 대진을 비교해 지금보다 고르게 섞인 대진으로 바꿈 */
+  const handleFindFair = async () => {
+    if (!rawGenerated || findingFair) return;
+    const error = validateInput(input);
+    if (error) {
+      alert(error);
+      return;
+    }
+    if (
+      rawGenerated.mode === "manual" &&
+      !window.confirm("직접 바꾼 선수 배정은 새 대진에 옮겨지지 않습니다. 더 공평한 대진을 찾을까요?")
+    ) {
+      return;
+    }
+    trackEvent("공평한 대진 찾기");
+    setFindingFair(true);
+    const startedFrom = rawGenerated;
+    try {
+      const best = await findFairestInBackground(input, Date.now());
+      // 찾는 동안 다른 대진으로 바뀌었으면 덮어쓰지 않음
+      if (rawGeneratedRef.current !== startedFrom || inputRef.current !== input) return;
+      const sameSettings = JSON.stringify(input) === JSON.stringify(generatedInputRef.current);
+      if (sameSettings && best.score >= scoreFairness(startedFrom)) {
+        setGenerationToast({ message: `${best.tried}개와 비교해도 지금이 제일 공평해요!`, id: Date.now() });
+        return;
+      }
+      generateNew(input, best.seed, "fair");
+      setGenerationToast({ message: `${best.tried}개 중 가장 공평한 대진이에요!`, id: Date.now() });
+    } catch {
+      alert("공평한 대진을 찾지 못했습니다. 다시 시도해주세요.");
+    } finally {
+      setFindingFair(false);
+    }
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     trackEvent("대진 생성", {
@@ -492,7 +639,7 @@ export function TournamentGenerator() {
             teamBFemales: input.teamB.femaleCount,
           }),
     });
-    runGenerate(input, Date.now(), "create");
+    generateNew(input, Date.now(), "create");
   };
 
   const handleRegenerate = () => {
@@ -515,7 +662,7 @@ export function TournamentGenerator() {
     } else {
       trackEvent("다시 생성");
     }
-    runGenerate(input, Date.now(), "regenerate");
+    generateNew(input, Date.now(), "regenerate");
   };
 
   const handleShare = async () => {
@@ -597,6 +744,7 @@ export function TournamentGenerator() {
           ).schedule,
         }));
         setInput(nextInput);
+        generatedInputRef.current = nextInput;
         applySavedManual(saved, nextInput);
       } else {
         runGenerate(nextInput, seed, undefined, eventId);
@@ -889,6 +1037,7 @@ export function TournamentGenerator() {
   };
 
   const handleModeChange = (mode: ScheduleMode) => {
+    stashCurrent();
     setInput((prev) => {
       if (mode === "team") {
         const teamDefaults = applyTeamRosterDefaultsForTypes(prev.teamA, prev.teamB, prev.types);
@@ -904,6 +1053,7 @@ export function TournamentGenerator() {
   };
 
   const handleManualLayoutChange = (layout: ManualLayout) => {
+    stashCurrent();
     setInput((prev) => {
       if (layout === "team") {
         const teamDefaults = applyTeamRosterDefaultsForTypes(prev.teamA, prev.teamB, prev.types);
@@ -1151,6 +1301,10 @@ export function TournamentGenerator() {
   // 처음 연 대진이면 한 번 물어봄. 고른 이름이 명단에서 사라졌을 때(이름 변경)도 다시 물어봄
   const hasNamedPlayers = useMemo(() => describeInput(input).names.length > 0, [input]);
   /** 막 만든 대진에 아직 이름이 없으면 선수등록으로 안내 */
+  const longRuns = useMemo(
+    () => (generated && !isScheduleViewMode ? findLongRuns(generated) : null),
+    [generated, isScheduleViewMode]
+  );
   const suggestShare =
     !isScheduleViewMode &&
     !!generated &&
@@ -1577,6 +1731,23 @@ export function TournamentGenerator() {
               이제 대진공유로 카톡에 보내세요!
             </NextStepHint>
           )}
+          {generated && (
+            <BracketTools
+              onFindFair={input.mode === "manual" ? null : () => void handleFindFair()}
+              findingFair={findingFair}
+              position={history.index + 1}
+              total={history.items.length}
+              onMove={handleHistoryMove}
+            >
+              {longRuns && (
+                <p className="bracket-tools__notice">
+                  {getTitleDisplayName(longRuns.players[0])}님
+                  {longRuns.players.length > 1 && ` 외 ${longRuns.players.length - 1}명`}이 {longRuns.run}경기를 쉬지 않고
+                  이어 뛰어요.
+                </p>
+              )}
+            </BracketTools>
+          )}
         </form>
       </section>
       )}
@@ -1673,18 +1844,36 @@ export function TournamentGenerator() {
           className={`screen-only ${resultsPulse ? "generation-results-pulse" : ""}`}
         >
           {!isScheduleViewMode && (
-            <CollapsibleSection
-              title="참가자별 경기 횟수"
-              className="mb-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5"
-              onOpenChange={trackMatchCountSectionToggle}
-            >
-              <PlayerMatchCountSummary
-                stats={generated.playerStats}
-                males={generated.males}
-                highlightedPlayer={highlightedPlayer}
-                onHighlightPlayer={handleHighlightPlayer}
-              />
-            </CollapsibleSection>
+            <>
+              <CollapsibleSection
+                title="참가자별 경기 횟수"
+                summary={summarizeMatchCounts(generated.playerStats)}
+                className={`mb-2 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5 ${statsGlow ? "stats-glow" : ""}`}
+                onOpenChange={trackMatchCountSectionToggle}
+              >
+                <PlayerMatchCountSummary
+                  stats={generated.playerStats}
+                  males={generated.males}
+                  highlightedPlayer={highlightedPlayer}
+                  onHighlightPlayer={handleHighlightPlayer}
+                />
+              </CollapsibleSection>
+              <CollapsibleSection
+                title="페어/상대 통계"
+                summary={summarizePairs(generated.playerStats)}
+                className={`mb-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5 ${statsGlow ? "stats-glow stats-glow--second" : ""}`}
+                onOpenChange={trackPairStatsSectionToggle}
+              >
+                <PlayerStatsBars
+                  stats={generated.playerStats}
+                  males={generated.males}
+                  mode={generated.mode}
+                  teamInfo={generated.teamInfo}
+                  highlightedPlayer={highlightedPlayer}
+                  onHighlightPlayer={handleHighlightPlayer}
+                />
+              </CollapsibleSection>
+            </>
           )}
 
           <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5">
@@ -1979,20 +2168,22 @@ export function TournamentGenerator() {
             </CollapsibleSection>
           )}
 
-          <CollapsibleSection
-            title="참가자별 페어/상대 통계"
-            className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5"
-            onOpenChange={trackPairStatsSectionToggle}
-          >
-            <PlayerStatsBars
-              stats={generated.playerStats}
-              males={generated.males}
-              mode={generated.mode}
-              teamInfo={generated.teamInfo}
-              highlightedPlayer={highlightedPlayer}
-              onHighlightPlayer={handleHighlightPlayer}
-            />
-          </CollapsibleSection>
+          {isScheduleViewMode && (
+            <CollapsibleSection
+              title="참가자별 페어/상대 통계"
+              className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3.5"
+              onOpenChange={trackPairStatsSectionToggle}
+            >
+              <PlayerStatsBars
+                stats={generated.playerStats}
+                males={generated.males}
+                mode={generated.mode}
+                teamInfo={generated.teamInfo}
+                highlightedPlayer={highlightedPlayer}
+                onHighlightPlayer={handleHighlightPlayer}
+              />
+            </CollapsibleSection>
+          )}
         </div>
       )}
 

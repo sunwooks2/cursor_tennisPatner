@@ -32,6 +32,8 @@ export function useMatchScores(eventId: string | null) {
   }, [eventId]);
 
   useEffect(() => {
+    // 다른 대진으로 바뀌면 이전 대진의 점수를 보여주지 않음
+    setScores({});
     void refresh();
     if (!eventId) return;
 

@@ -1,6 +1,6 @@
 import type { GeneratedSchedule } from "@/lib/types";
 
-export type GenerationFeedbackType = "create" | "regenerate";
+export type GenerationFeedbackType = "create" | "regenerate" | "fair";
 
 export function getGenerationFeedbackMessage(
   type: GenerationFeedbackType,
