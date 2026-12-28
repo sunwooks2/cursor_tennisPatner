@@ -3,6 +3,7 @@ const EVENT_SHEET = "이벤트로그";
 const SCORES_SHEET = "점수입력";
 const ROSTER_SHEET = "선수등록";
 const SCHEDULE_SHEET = "대진표";
+const MATCH_REQUEST_SHEET = "교류전신청";
 
 // .env 의 FEEDBACK_SECRET 과 동일하게 설정
 const SECRET = "your-secret-here";
@@ -62,6 +63,12 @@ function doPost(e) {
       return handleScheduleGet(data);
     }
 
+    if (data.kind === "match_request") {
+      const secretError = assertSecret_(data);
+      if (secretError) return secretError;
+      return handleMatchRequest(data);
+    }
+
     return handleFeedback(data);
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err) });
@@ -114,6 +121,61 @@ function handleFeedback(data) {
   ]);
 
   return jsonResponse({ ok: true });
+}
+
+// 교류전 신청을 전용 시트에 저장하고 이 스크립트 주인의 메일로 알림
+function handleMatchRequest(data) {
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = book.getSheetByName(MATCH_REQUEST_SHEET);
+  if (!sheet) {
+    sheet = book.insertSheet(MATCH_REQUEST_SHEET);
+    sheet.appendRow(["신청일시", "팀 이름", "날짜", "장소", "인원", "한마디", "연락처"]);
+    sheet.setFrozenRows(1);
+  }
+
+  sheet.appendRow([
+    formatNow(),
+    data.team || "",
+    data.date || "",
+    data.place || "",
+    data.people || "",
+    data.message || "",
+    data.contact || "",
+  ]);
+
+  // 메일이 실패해도 신청은 이미 저장됐으므로 성공으로 응답
+  try {
+    sendMatchRequestMail_(data, book.getUrl());
+  } catch (err) {
+    console.error(err);
+  }
+
+  return jsonResponse({ ok: true });
+}
+
+function sendMatchRequestMail_(data, bookUrl) {
+  MailApp.sendEmail({
+    to: Session.getEffectiveUser().getEmail(),
+    subject: "[교류전 신청] " + data.team,
+    body: [
+      "팀 이름: " + data.team,
+      "날짜: " + data.date,
+      "장소: " + data.place,
+      "인원: " + data.people,
+      "한마디: " + (data.message || "-"),
+      "연락처: " + data.contact,
+      "",
+      "전체 신청 보기: " + bookUrl,
+    ].join("\n"),
+  });
+}
+
+// 편집기에서 한 번 실행하면 메일 권한을 묻고 테스트 메일을 보냄
+function testMatchRequestMail() {
+  sendMatchRequestMail_(
+    { team: "테스트 팀", date: "협의", place: "협의", people: "협의", message: "알림 테스트예요", contact: "-" },
+    SpreadsheetApp.getActiveSpreadsheet().getUrl()
+  );
 }
 
 function handleEvent(data) {

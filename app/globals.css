@@ -2724,3 +2724,129 @@ button.player-score-ranking__name:hover {
   line-height: 1.4;
   word-break: keep-all;
 }
+
+/* 교류전 신청 */
+.match-request-banner {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.625rem;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.875rem 0.5rem 0.625rem;
+  border: 1px solid #ffd0c8;
+  border-radius: 0.75rem;
+  background: #fff1ee;
+  color: var(--text);
+  text-align: left;
+}
+
+.match-request-banner:active {
+  background: #ffe4de;
+}
+
+.match-request-banner__art {
+  width: 4rem;
+  flex-shrink: 0;
+}
+
+.match-request-banner > span:nth-of-type(1) {
+  min-width: 0;
+  flex: 1;
+}
+
+.match-request-banner strong,
+.match-request-banner small {
+  display: block;
+}
+
+.match-request-banner strong {
+  font-size: 0.9375rem;
+}
+
+.match-request-banner small {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.match-request {
+  max-height: 94dvh;
+  overflow-y: auto;
+}
+
+.match-request__hero {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.match-request__art {
+  width: 7.5rem;
+}
+
+.match-request__hero button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 2.75rem;
+  height: 2.75rem;
+  color: var(--muted);
+}
+
+.match-request__form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.875rem;
+}
+
+.match-request__form label {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+}
+
+.match-request__form label > span {
+  width: 4rem;
+  flex-shrink: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* 16px보다 작으면 아이폰이 입력할 때 화면을 확대함 */
+.match-request__form input {
+  width: 100%;
+  min-width: 0;
+  height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: #fff;
+  font-size: 1rem;
+}
+
+.match-request__form input::placeholder {
+  color: #9aa5b5;
+  font-size: 0.875rem;
+}
+
+.match-request__row {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.match-request__row > button {
+  width: 3.5rem;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: #fff;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.match-request__row > button[aria-pressed="true"] {
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}

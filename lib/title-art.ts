@@ -240,6 +240,17 @@ export const TUTORIAL_ART = {
   share: rect(24, 22, 96, 176, "#39455a", 16) + rect(34, 40, 76, 138, "#cfe8ff", 6) + rect(44, 56, 56, 34, "#ffe14d", 8) + ball(72, 73, 11) + rect(44, 104, 42, 22, "#fff", 8) + rect(58, 138, 42, 22, "#ffe14d", 8) + line("M134 84h34M156 70l14 14-14 14", 7) + ball(212, 124, 48) + face("cool", 212, 122) + crown(212, 82, 0.62),
 };
 
+/** 교류전 신청 그림 (viewBox 270×220) */
+export const MATCH_REQUEST_ART = {
+  versus:
+    ball(74, 126, 54) + face("angry", 74, 128) + shape("M24 104q8-46 50-46t50 46q-50-20-100 0Z", "#3569d4") + dot(74, 56, 7, "#fff") +
+    ball(196, 126, 54) + face("cool", 196, 126) + shape("M146 104q8-46 50-46t50 46q-50-20-100 0Z", "#e2432e") + dot(196, 56, 7, "#fff") +
+    star(135, 62, 27) + star(112, 26, 10, "#fff") + star(160, 22, 10, "#fff"),
+  sent:
+    ball(150, 104, 56) + face("open", 150, 100) + turn(-8, 96, 170, rect(44, 138, 104, 66, "#fff", 10) + line("M48 144l48 36 48-36", 7) + dot(96, 178, 12, "#e2432e")) +
+    line("M18 96h30M10 124h26M20 152h20", 6) + star(226, 46, 18) + star(232, 170, 12, "#fff"),
+};
+
 const FACES: Mood[] = ["happy", "open", "wink", "cool", "sleepy", "flat"];
 /** 이름 옆에 붙는 작은 공 얼굴 (viewBox 67 50 136 136) */
 export const getBallFace = (index: number): string => ball(135, 118, 62) + face(FACES[index % FACES.length], 135, 118);

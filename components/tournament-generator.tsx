@@ -32,6 +32,7 @@ import { PlayerDoubleFaultStats } from "@/components/player-double-fault-stats";
 import { PlayerScoreRanking } from "@/components/player-score-ranking";
 import { AllTitlesSheet } from "@/components/all-titles-sheet";
 import { BracketTitle } from "@/components/bracket-title";
+import { MatchRequestBanner } from "@/components/match-request";
 import { RECENT_HASH, RecentBrackets } from "@/components/recent-brackets";
 import { mixMoments, ScoreMomentToasts, type QueuedMoment } from "@/components/score-moment-toast";
 import { MyPlayerSheet } from "@/components/my-player-sheet";
@@ -1500,6 +1501,8 @@ export function TournamentGenerator() {
           </div>
         </div>
       </header>
+
+      {!isScheduleViewMode && <MatchRequestBanner />}
 
       {!isScheduleViewMode && <RecentBrackets />}
 
