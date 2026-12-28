@@ -227,6 +227,19 @@ export const PLAYER_SHEET_ART = {
     `<ellipse cx="135" cy="72" rx="62" ry="13" fill="#ffd23e" ${S}/>` + shape("M100 70q2-40 35-40t35 40q-35 10-70 0Z", "#ffd23e") + line("M101 62q34 10 68 0", 8, "#e2432e") + line("M30 112h30M22 138h32M34 164h26", 6) + label(222, 84, 44, "♪"),
 };
 
+/** 사용법 안내 그림 (viewBox 270×220) */
+export const TUTORIAL_ART = {
+  hello: ball(120, 122, 60) + face("open", 120, 124) + shape("M66 88q54-26 108 0l-3 17q-51-22-102 0Z", "#ff6b57") + line("M176 134q24-6 28-32", 9) + rect(196, 40, 62, 62, "#fff", 14) + label(227, 86, 44, "?"),
+  settings:
+    rect(24, 34, 138, 158, "#fff", 12) + rect(66, 20, 54, 26, "#ffd23e", 8) + label(60, 84, 21, "코트") + label(60, 122, 21, "시간") + label(60, 160, 21, "인원") +
+    [77, 115, 153].map((y) => line(`M96 ${y}h12M130 ${y}h14M137 ${y - 7}v14`, 5) + dot(119, y, 5, "#e2432e")).join("") + ball(208, 134, 48) + face("happy", 208, 136),
+  create: ball(135, 84, 52) + face("open", 135, 84) + line("M88 104Q66 118 74 142M182 104q22 14 14 38", 9) + rect(38, 142, 194, 54, "#ccff00", 16) + label(135, 179, 30, "대진 생성") + star(46, 66, 19) + star(224, 62, 22) + star(238, 112, 11, "#fff"),
+  names:
+    ball(84, 124, 52) + face("wink", 84, 124) + turn(-6, 190, 82, rect(140, 54, 104, 48, "#fff", 10) + label(192, 87, 26, "민준")) + turn(5, 194, 150, rect(144, 124, 104, 48, "#ffc2da", 10) + label(196, 157, 26, "서연")) +
+    turn(38, 124, 176, shape("M112 128h20v50l-10 18-10-18Z", "#ffd23e") + rect(112, 116, 20, 16, "#ff6b57", 4)),
+  share: rect(24, 22, 96, 176, "#39455a", 16) + rect(34, 40, 76, 138, "#cfe8ff", 6) + rect(44, 56, 56, 34, "#ffe14d", 8) + ball(72, 73, 11) + rect(44, 104, 42, 22, "#fff", 8) + rect(58, 138, 42, 22, "#ffe14d", 8) + line("M134 84h34M156 70l14 14-14 14", 7) + ball(212, 124, 48) + face("cool", 212, 122) + crown(212, 82, 0.62),
+};
+
 const FACES: Mood[] = ["happy", "open", "wink", "cool", "sleepy", "flat"];
 /** 이름 옆에 붙는 작은 공 얼굴 (viewBox 67 50 136 136) */
 export const getBallFace = (index: number): string => ball(135, 118, 62) + face(FACES[index % FACES.length], 135, 118);

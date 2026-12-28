@@ -35,6 +35,7 @@ import { BracketTitle } from "@/components/bracket-title";
 import { RECENT_HASH, RecentBrackets } from "@/components/recent-brackets";
 import { ScoreMomentToast } from "@/components/score-moment-toast";
 import { MyPlayerSheet } from "@/components/my-player-sheet";
+import { TUTORIAL_HASH, TutorialButton } from "@/components/tutorial";
 import { InstallAppButton } from "@/components/install-app-button";
 import { MatchesCompleteDialog } from "@/components/matches-complete-dialog";
 import { PlayerTitleSection } from "@/components/player-title-section";
@@ -1343,6 +1344,7 @@ export function TournamentGenerator() {
               </button>
             ))}
           </div>
+          <TutorialButton />
           {input.mode === "manual" && (
             <div className="mode-segmented mode-segmented--compact">
               {MANUAL_LAYOUT_OPTIONS.map(({ value, label }) => (
@@ -1624,7 +1626,7 @@ export function TournamentGenerator() {
             >
               다시 시도
             </button>
-            <a href="/" className="btn btn-ghost inline-flex">
+            <a href={`/${TUTORIAL_HASH}`} className="btn btn-ghost inline-flex">
               나도 생성하기
             </a>
           </div>
@@ -1645,7 +1647,7 @@ export function TournamentGenerator() {
           />
           {/* 보던 대진의 선수·이벤트가 남지 않도록 페이지를 새로 엶 */}
           <a
-            href="/"
+            href={`/${TUTORIAL_HASH}`}
             className="btn btn-primary schedule-view-toolbar__create"
             onClick={() => trackEvent("나도 생성하기")}
           >
