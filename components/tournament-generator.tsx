@@ -1729,7 +1729,7 @@ export function TournamentGenerator() {
               <NextStepHint id="register-hint" className="export-exclude">
                 {input.mode === "manual"
                   ? "선수등록을 먼저 하면 이름을 골라 배정할 수 있어요!"
-                  : "대진이 마음에 들면 선수등록을 해주세요!"}
+                  : "선수등록하고 이름으로 한눈에 보세요!"}
               </NextStepHint>
             )}
             {isScheduleViewMode && (
