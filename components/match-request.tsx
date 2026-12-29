@@ -164,7 +164,7 @@ function MatchRequestSheet({ onClose }: { onClose: () => void }) {
 }
 
 /** 첫 화면의 교류전 신청 카드. /#match 로 들어오면 신청 창을 바로 엶 */
-export function MatchRequestBanner() {
+export function MatchRequestBanner({ showButton }: { showButton: boolean }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -185,20 +185,22 @@ export function MatchRequestBanner() {
 
   return (
     <>
-      <button
-        type="button"
-        className="home-card home-card--match"
-        onClick={() => {
-          trackEvent("교류전 신청 열기");
-          setOpen(true);
-        }}
-      >
-        <Art svg={MATCH_REQUEST_ART.versus} className="home-card__art" />
-        <span>
-          <strong>교류전 신청</strong>
-          <small>한판 어때요?</small>
-        </span>
-      </button>
+      {showButton && (
+        <button
+          type="button"
+          className="home-card home-card--match"
+          onClick={() => {
+            trackEvent("교류전 신청 열기");
+            setOpen(true);
+          }}
+        >
+          <Art svg={MATCH_REQUEST_ART.versus} className="home-card__art" />
+          <span>
+            <strong>교류전 신청</strong>
+            <small>한판 어때요?</small>
+          </span>
+        </button>
+      )}
       {open && <MatchRequestSheet onClose={close} />}
     </>
   );

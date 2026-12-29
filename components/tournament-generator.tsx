@@ -200,6 +200,9 @@ function carryNames(target: ScheduleInput, current: ScheduleInput): ScheduleInpu
 /** 최신 대진표 기준으로 배정할 수 없을 때 */
 class ManualValidationError extends Error {}
 
+/** 첫 화면의 500원 멤버·교류전 신청 버튼. 숨겨도 /members 와 /#match 링크로는 열림 */
+const SHOW_HOME_CARDS = false;
+
 export function TournamentGenerator() {
   const searchParams = useSearchParams();
   const [input, setInput] = useState<ScheduleInput>(DEFAULT_INPUT);
@@ -1523,9 +1526,9 @@ export function TournamentGenerator() {
       </header>
 
       {!isScheduleViewMode && (
-        <div className="home-cards no-print">
-          <ClubHomeCard />
-          <MatchRequestBanner />
+        <div className={SHOW_HOME_CARDS ? "home-cards no-print" : undefined}>
+          {SHOW_HOME_CARDS && <ClubHomeCard />}
+          <MatchRequestBanner showButton={SHOW_HOME_CARDS} />
         </div>
       )}
 
